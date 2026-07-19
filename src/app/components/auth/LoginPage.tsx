@@ -1,11 +1,12 @@
 import React from 'react';
 import { FileText, User, Lock, Mail, Archive } from 'lucide-react';
+import type { StudentType } from '../../types';
 
 interface LoginPageProps {
   loginType: 'student' | 'supervisor' | 'others';
   setLoginType: (type: 'student' | 'supervisor' | 'others') => void;
-  studentType: 'project' | 'seminar';
-  setStudentType: (type: 'project' | 'seminar') => void;
+  studentType: StudentType;
+  setStudentType: (type: StudentType) => void;
   email: string;
   setEmail: (email: string) => void;
   password: string;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Bell, Users, User, Check, X, Archive, ChevronRight, Calendar, MessageSquare, Settings } from 'lucide-react';
-import type { Document, ActiveStudent, SupervisorProfile } from '../../types';
+import type { Document, ActiveStudent, SupervisorProfile, Page } from '../../types';
 import { getLevelBadge } from '../../utils';
 
 interface AdminDashboardProps {
@@ -9,11 +9,11 @@ interface AdminDashboardProps {
   documents: Document[];
   notifications: Array<{ id: string; read: boolean }>;
   setShowNotifications: (show: boolean) => void;
-  setCurrentPage: (page: string) => void;
+  setCurrentPage: (page: any) => void;
   setShowBroadcast: (show: boolean) => void;
   setSelectedStudentForAssign: (student: ActiveStudent | null) => void;
   setShowAssignModal: (show: boolean) => void;
-  setSettingsSubPage: (page: string) => void;
+  setSettingsSubPage: (page: any) => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -28,6 +28,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   setShowAssignModal,
   setSettingsSubPage
 }) => {
+  const pendingReviews = documents.filter(document => document.status === 'Pending');
+  const unassignedStudents = activeStudents.filter(student => !student.supervisor);
+
   return (
     <div className="pb-20">
       {/* Header */}
@@ -99,7 +102,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center">
               <X className="w-5 h-5 text-red-600" />
             </div>
-            <div className="text-2xl">{activeStudents.filter(s => !s.supervisor).length}</div>
+            <div className="text-2xl">{unassignedStudents.length}</div>
           </div>
           <div className="text-sm text-gray-600">Unassigned</div>
           <div className="text-xs text-gray-500 mt-2">
@@ -187,7 +190,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </span>
         </div>
         <div className="space-y-3">
-          {activeStudents.filter(s => !s.supervisor).slice(0, 3).map((student) => (
+          {unassignedStudents.slice(0, 3).map((student) => (
             <div key={student.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
               <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-sm">
                 {student.name.split(' ').map(n => n[0]).join('')}

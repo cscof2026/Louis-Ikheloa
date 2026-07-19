@@ -1,6 +1,6 @@
 import React from 'react';
 import { Bell, Calendar, Check, FileText, Send } from 'lucide-react';
-import type { StudentType } from '../../types';
+import type { Document, Meeting, Page, StudentType } from '../../types';
 import { getLevelBadge } from '../../utils';
 
 interface StudentDashboardProps {
@@ -8,8 +8,8 @@ interface StudentDashboardProps {
   studentType: StudentType;
   notifications: Array<{ id: string; read: boolean }>;
   setShowNotifications: (show: boolean) => void;
-  setSelectedChat: (id: string) => void;
-  setCurrentPage: (page: string) => void;
+  setSelectedChat: (id: string | null) => void;
+  setCurrentPage: (page: any) => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
@@ -18,8 +18,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   notifications,
   setShowNotifications,
   setSelectedChat,
-  setCurrentPage
+  setCurrentPage,
+  meetings,
+  documents,
 }) => {
+  const studentDocuments = documents.filter(document => document.studentId === studentData.studentId);
+  const pendingDocuments = studentDocuments.filter(document => document.status === 'Pending');
+  const upcomingMeeting = [...meetings]
+    .filter(meeting => meeting.status === 'upcoming' && (meeting.studentId === studentData.studentId || !meeting.studentId))
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))[0];
+
   return (
     <div className="pb-20">
       {/* Header */}
@@ -61,14 +69,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center mb-2">
             <Check className="w-5 h-5 text-green-600" />
           </div>
-          <div className="text-3xl mb-1">{studentData.submissions}</div>
+          <div className="text-3xl mb-1">{studentDocuments.length}</div>
           <div className="text-gray-600 text-sm">Submissions</div>
         </div>
         <div className="bg-white rounded-2xl p-4 shadow-sm">
           <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center mb-2">
             <FileText className="w-5 h-5 text-orange-600" />
           </div>
-          <div className="text-3xl mb-1">{studentData.pendingTasks}</div>
+          <div className="text-3xl mb-1">{pendingDocuments.length}</div>
           <div className="text-gray-600 text-sm">Pending Tasks</div>
         </div>
       </div>
@@ -83,14 +91,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
               <Calendar className="w-4 h-4 text-gray-400" />
-              <span className="text-sm">Chapter 4 Progress Review</span>
+              <span className="text-sm">{upcomingMeeting?.title || 'No meeting scheduled yet'}</span>
             </div>
-            <div className="text-xs text-gray-500 mb-1">November 15, 2025 • 2:00 PM</div>
+            <div className="text-xs text-gray-500 mb-1">{upcomingMeeting ? `${upcomingMeeting.date} • ${upcomingMeeting.time}` : 'Your supervisor will add a meeting here'}</div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 text-gray-400">📍</div>
-              <span className="text-xs text-gray-500">CS Dept. Office, Room 301</span>
+              <span className="text-xs text-gray-500">{upcomingMeeting?.location || 'Location to be confirmed'}</span>
             </div>
-            <div className="mt-2 text-blue-600 text-sm">In 4 days</div>
+            <div className="mt-2 text-blue-600 text-sm">{upcomingMeeting ? (upcomingMeeting.type === 'virtual' ? 'Online meeting' : 'Physical meeting') : 'Awaiting schedule'}</div>
           </div>
         </div>
       </div>
@@ -127,22 +135,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">2 Urgent</span>
         </div>
         <div className="space-y-3">
-          <div className="flex items-center gap-3 p-3 bg-red-50 rounded-lg">
-            <div className="w-2 h-2 bg-red-500 rounded-full"></div>
-            <div className="flex-1">
-              <div className="text-sm">Submit Chapter 3</div>
-              <div className="text-xs text-gray-500">Due: Nov 14, 2025</div>
+          {pendingDocuments.length > 0 ? pendingDocuments.slice(0, 2).map(document => (
+            <div key={document.id} className="flex items-center gap-3 p-3 bg-red-50 rounded-lg">
+              <div className="w-2 h-2 bg-red-500 rounded-full"></div>
+              <div className="flex-1">
+                <div className="text-sm">{document.title}</div>
+                <div className="text-xs text-gray-500">{document.date ? `Uploaded: ${document.date}` : 'Pending review'}</div>
+              </div>
+              <div className="text-xs text-red-600">Pending</div>
             </div>
-            <div className="text-xs text-red-600">Tomorrow</div>
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-orange-50 rounded-lg">
-            <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
-            <div className="flex-1">
-              <div className="text-sm">Complete Methodology</div>
-              <div className="text-xs text-gray-500">Due: Nov 20, 2025</div>
-            </div>
-            <div className="text-xs text-orange-600">6 days</div>
-          </div>
+          )) : (
+            <div className="text-sm text-gray-500">No pending submissions right now.</div>
+          )}
         </div>
       </div>
     </div>

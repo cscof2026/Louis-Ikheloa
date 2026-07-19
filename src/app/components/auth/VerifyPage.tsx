@@ -2,7 +2,6 @@ import React from 'react';
 import { Mail } from 'lucide-react';
 
 interface VerifyPageProps {
-  verificationCode: string;
   enteredCode: string;
   setEnteredCode: (code: string) => void;
   verifyError: string;
@@ -16,7 +15,6 @@ interface VerifyPageProps {
 }
 
 export function VerifyPage({
-  verificationCode,
   enteredCode,
   setEnteredCode,
   verifyError,
@@ -50,18 +48,18 @@ export function VerifyPage({
         <div className="bg-white rounded-2xl shadow-2xl p-6">
           {/* Mock "email" preview */}
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6">
-            <p className="text-xs text-blue-700 font-medium mb-1">Verification Code (simulated)</p>
-            <p className="text-3xl font-bold text-blue-600 tracking-widest text-center">{verificationCode}</p>
-            <p className="text-xs text-blue-500 text-center mt-1">This is shown here since email sending is not configured</p>
+            <p className="text-sm text-blue-700 font-medium mb-1">Verification Delivery</p>
+            <p className="text-base text-blue-600 text-center">Your 6-digit code has been sent to your email address.</p>
+            <p className="text-xs text-blue-500 text-center mt-1">Check your inbox or spam folder if you don’t receive it immediately.</p>
           </div>
 
-          {/* Console reminder */}
+          {/* Delivery reminder */}
           <div className="bg-green-50 border border-green-200 rounded-xl p-3 mb-4 flex items-start gap-2">
             <div className="text-green-600 text-lg mt-0.5">📧</div>
             <div className="flex-1">
-              <p className="text-xs text-green-800 font-medium mb-0.5">Email Sent to Console</p>
+              <p className="text-xs text-green-800 font-medium mb-0.5">Email Sent</p>
               <p className="text-xs text-green-600">
-                Open browser DevTools (F12) → Console tab to see the simulated email content
+                A verification email has been sent to the address above. Please check your inbox and spam folder.
               </p>
             </div>
           </div>

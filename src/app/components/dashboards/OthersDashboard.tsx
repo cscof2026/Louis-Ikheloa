@@ -1,11 +1,12 @@
 import React from 'react';
 import { Bell, Calendar, Check, Send, Upload } from 'lucide-react';
+import type { Page } from '../../types';
 
 interface OthersDashboardProps {
   notifications: Array<{ id: string; read: boolean }>;
   setShowNotifications: (show: boolean) => void;
-  setSelectedChat: (id: string) => void;
-  setCurrentPage: (page: string) => void;
+  setSelectedChat: (id: string | null) => void;
+  setCurrentPage: (page: any) => void;
 }
 
 export const OthersDashboard: React.FC<OthersDashboardProps> = ({

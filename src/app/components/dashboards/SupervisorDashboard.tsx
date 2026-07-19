@@ -1,5 +1,6 @@
 import React from 'react';
 import { Bell, Users, FileText, Calendar, Video, Archive, ChevronRight } from 'lucide-react';
+import type { ActiveStudent, Document, Meeting, Page } from '../../types';
 
 interface SupervisorDashboardProps {
   supervisorData: any;
@@ -7,7 +8,10 @@ interface SupervisorDashboardProps {
   setShowNotifications: (show: boolean) => void;
   setShowStartMeetingModal: (show: boolean) => void;
   setShowBroadcast: (show: boolean) => void;
-  setCurrentPage: (page: string) => void;
+  setCurrentPage: (page: any) => void;
+  students: ActiveStudent[];
+  documents: Document[];
+  meetings: Meeting[];
 }
 
 export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
@@ -16,8 +20,16 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   setShowNotifications,
   setShowStartMeetingModal,
   setShowBroadcast,
-  setCurrentPage
+  setCurrentPage,
+  students,
+  documents,
+  meetings,
 }) => {
+  const projectStudents = students.filter(student => student.type === 'project');
+  const seminarStudents = students.filter(student => student.type === 'seminar');
+  const pendingReviews = documents.filter(document => document.status === 'Pending');
+  const upcomingMeetings = meetings.filter(meeting => meeting.status === 'upcoming').slice(0, 3);
+
   return (
     <div className="pb-20">
       {/* Header */}
@@ -44,14 +56,14 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               <FileText className="w-4 h-4" />
               <span className="text-sm">Project Students</span>
             </div>
-            <div className="text-2xl">{supervisorData.projectStudents}</div>
+            <div className="text-2xl">{projectStudents.length}</div>
           </div>
           <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3">
             <div className="flex items-center gap-2 mb-1">
               <Users className="w-4 h-4" />
               <span className="text-sm">Seminar Students</span>
             </div>
-            <div className="text-2xl">{supervisorData.seminarStudents}</div>
+            <div className="text-2xl">{seminarStudents.length}</div>
           </div>
         </div>
       </div>
@@ -59,15 +71,15 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       {/* Stats */}
       <div className="grid grid-cols-3 gap-3 p-4">
         <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
-          <div className="text-2xl mb-1">{supervisorData.totalStudents}</div>
+          <div className="text-2xl mb-1">{students.length}</div>
           <div className="text-gray-600 text-xs">Total Students</div>
         </div>
         <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
-          <div className="text-2xl mb-1">{supervisorData.pendingReviews}</div>
+          <div className="text-2xl mb-1">{pendingReviews.length}</div>
           <div className="text-gray-600 text-xs">Reviews</div>
         </div>
         <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
-          <div className="text-2xl mb-1">{supervisorData.upcomingMeetings}</div>
+          <div className="text-2xl mb-1">{upcomingMeetings.length}</div>
           <div className="text-gray-600 text-xs">Meetings</div>
         </div>
       </div>
@@ -111,42 +123,26 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
         <div className="flex justify-between items-center mb-3">
           <h2 className="font-semibold">Pending Reviews</h2>
-          <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">{supervisorData.pendingReviews}</span>
+          <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">{pendingReviews.length}</span>
         </div>
         <div className="space-y-3">
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-sm">TJ</div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-sm">Tim Johnson - Chapter 3</span>
-                <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded">Project</span>
+          {pendingReviews.length > 0 ? pendingReviews.slice(0, 3).map(document => (
+            <div key={document.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+              <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-sm">
+                {document.studentName?.split(' ').map(part => part[0]).join('').slice(0,2) || 'ST'}
               </div>
-              <div className="text-xs text-gray-500">Uploaded 2 hours ago</div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center text-green-600 text-sm">SK</div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-sm">Sarah Kim - Paper Review</span>
-                <span className="bg-purple-100 text-purple-700 text-xs px-2 py-0.5 rounded">Seminar</span>
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm">{document.studentName ? `${document.studentName} - ${document.title}` : document.title}</span>
+                  <span className="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded">{document.studentId ? 'Review' : 'Pending'}</span>
+                </div>
+                <div className="text-xs text-gray-500">{document.date ? `Uploaded: ${document.date}` : 'Awaiting review'}</div>
               </div>
-              <div className="text-xs text-gray-500">Uploaded 5 hours ago</div>
+              <ChevronRight className="w-5 h-5 text-gray-400" />
             </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center text-orange-600 text-sm">AO</div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-sm">Amaka O. - Literature Survey</span>
-                <span className="bg-purple-100 text-purple-700 text-xs px-2 py-0.5 rounded">Seminar</span>
-              </div>
-              <div className="text-xs text-gray-500">Uploaded yesterday</div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
-          </div>
+          )) : (
+            <div className="text-sm text-gray-500">No pending reviews at the moment.</div>
+          )}
         </div>
       </div>
 
@@ -154,26 +150,20 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
         <h2 className="font-semibold mb-3">Upcoming Meetings</h2>
         <div className="space-y-3">
-          <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
-            <Calendar className="w-5 h-5 text-blue-600" />
-            <div className="flex-1">
-              <div className="text-sm">Tim - Chapter 4 Review</div>
-              <div className="text-xs text-gray-500">Nov 15, 2:00 PM</div>
+          {upcomingMeetings.length > 0 ? upcomingMeetings.map(meeting => (
+            <div key={meeting.id} className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
+              <Calendar className="w-5 h-5 text-blue-600" />
+              <div className="flex-1">
+                <div className="text-sm">{meeting.with || meeting.title}</div>
+                <div className="text-xs text-gray-500">{meeting.date} • {meeting.time}</div>
+              </div>
+              <button className="text-blue-600">
+                <Video className="w-5 h-5" />
+              </button>
             </div>
-            <button className="text-blue-600">
-              <Video className="w-5 h-5" />
-            </button>
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
-            <Calendar className="w-5 h-5 text-blue-600" />
-            <div className="flex-1">
-              <div className="text-sm">Sarah - Defense Prep</div>
-              <div className="text-xs text-gray-500">Nov 16, 10:00 AM</div>
-            </div>
-            <button className="text-blue-600">
-              <Video className="w-5 h-5" />
-            </button>
-          </div>
+          )) : (
+            <div className="text-sm text-gray-500">No upcoming meetings scheduled.</div>
+          )}
         </div>
       </div>
     </div>

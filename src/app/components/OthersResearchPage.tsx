@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bell, Upload, Calendar, Check, X, FileText, Github, Link as LinkIcon, Send, ChevronRight } from 'lucide-react';
-import type { Document } from '../types';
+import type { Document, Page } from '../types';
 
 interface OthersResearchPageProps {
   researchData: {
@@ -10,8 +10,8 @@ interface OthersResearchPageProps {
     type: string;
   };
   documents: Document[];
-  researchTab: string;
-  setResearchTab: (tab: string) => void;
+  researchTab: 'overview' | 'documents' | 'milestones';
+  setResearchTab: (tab: 'overview' | 'documents' | 'milestones') => void;
   newDocGoogleLink: string;
   setNewDocGoogleLink: (link: string) => void;
   newDocGitRepo: string;

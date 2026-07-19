@@ -2,21 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { Home, FileText, MessageSquare, Settings, Calendar, Archive, Users, Video, Bell, Search, Send, Upload, Check, X, Download, Eye, MoreVertical, ChevronRight, Paperclip, Lock, Mail, User, LogOut, Clock } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage';
 import { VerifyPage } from './components/auth/VerifyPage';
+import { VideoCallModal } from './components/VideoCallModal';
+import { registerUser, loginUser, verifyOtp, resendOtp, getUsers, getUserById, getStudents, getStudentById, assignSupervisor as assignSupervisorApi, getMeetingsApi, getDocumentsApi, createUser as createUserApi, updateUser as updateUserApi, deleteUser as deleteUserApi, reviewDocument as reviewDocumentApi, type RegisterPayload } from './services/api';
+import { generateRoomId } from './services/video';
 import type { UserRole, StudentType, Page, Message, Document, StudentWork, ArchivedStudent, ActiveStudent, SupervisorProfile, Meeting, ManagedUser } from './types';
-import { 
-  studentData as importedStudentData, 
-  supervisorData as importedSupervisorData, 
-  documents as importedDocuments, 
-  conversations as importedConversations, 
-  chatMessages as importedChatMessages, 
-  archivedStudents as importedArchivedStudents, 
-  getMeetings, 
-  activeStudents as importedActiveStudents, 
-  supervisors as importedSupervisors, 
-  studentsWork as importedStudentsWork,
-  initialManagedUsers,
-  initialNotifications
-} from './mockData';
 import { IOSIcon } from './components/IOSIcon';
 import { getLevelBadge } from './utils';
 import { AdminDashboard } from './components/dashboards/AdminDashboard';
@@ -25,6 +14,27 @@ import { OthersDashboard } from './components/dashboards/OthersDashboard';
 import { SupervisorDashboard } from './components/dashboards/SupervisorDashboard';
 import { StudentProjectPage } from './components/StudentProjectPage';
 import { OthersResearchPage } from './components/OthersResearchPage';
+
+const emptyStudentData = {
+  name: '',
+  studentId: '',
+  level: '',
+  progress: 0,
+  submissions: 0,
+  pendingTasks: 0,
+  supervisor: { name: '', department: '', initials: '' },
+  project: { title: '', category: '', startDate: '', expectedCompletion: '' },
+};
+
+const emptySupervisorData = {
+  name: '',
+  department: '',
+  projectStudents: 0,
+  seminarStudents: 0,
+  totalStudents: 0,
+  pendingReviews: 0,
+  upcomingMeetings: 0,
+};
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('login');
@@ -45,7 +55,7 @@ export default function App() {
   const [selectedStudentForAssign, setSelectedStudentForAssign] = useState<ActiveStudent | null>(null);
   const [adminStudentFilter, setAdminStudentFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [adminLevelFilter, setAdminLevelFilter] = useState('');
-  const [supTypeFilter, setSupTypeFilter] = useState<'all' | 'project' | 'seminar'>('all');
+  const [supTypeFilter, setSupTypeFilter] = useState<'all' | 'project' | 'seminar' | 'others'>('all');
   const [supLevelFilter, setSupLevelFilter] = useState('');
   const [archiveLevelFilter, setArchiveLevelFilter] = useState('');
   const [selectedStudentWork, setSelectedStudentWork] = useState<StudentWork | null>(null);
@@ -54,7 +64,14 @@ export default function App() {
   const [reviewComment, setReviewComment] = useState('');
   const [reviewAction, setReviewAction] = useState<'approve' | 'revise' | ''>('');
   const [showVideoCall, setShowVideoCall] = useState(false);
+  const [videoRoomId, setVideoRoomId] = useState('');
+  const [pendingAuthUserId, setPendingAuthUserId] = useState('');
   const [newDocGoogleLink, setNewDocGoogleLink] = useState('');
+
+  const openVideoCall = () => {
+    setVideoRoomId(generateRoomId());
+    setShowVideoCall(true);
+  };
   const [newDocGitRepo, setNewDocGitRepo] = useState('');
   const [showGitRepoInput, setShowGitRepoInput] = useState(false);
   const [reviewDocLink, setReviewDocLink] = useState('');
@@ -74,24 +91,19 @@ export default function App() {
 
   // Notifications panel
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: '1', title: 'New submission', body: 'Tim Johnson submitted Chapter 3', time: '2 min ago', read: false },
-    { id: '2', title: 'Meeting request', body: 'Alice Adebayo requested a meeting', time: '1 hour ago', read: false },
-    { id: '3', title: 'Supervisor assigned', body: 'Mary Eze has been assigned to Prof. John', time: '3 hours ago', read: false },
-    { id: '4', title: 'Document approved', body: 'Chapter 1 by Tim Johnson was approved', time: 'Yesterday', read: true },
-    { id: '5', title: 'New registration', body: 'Daniel Bello registered as a student', time: '2 days ago', read: true },
-  ]);
+  const [notifications, setNotifications] = useState<any[]>([]);
 
-  const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([
-    { id: '1', name: 'Tim Johnson', email: 'tim.j@example.com', phone: '+234 809 123 4567', role: 'student', status: 'active', createdAt: '2024-09-01', studentId: 'PSC2200001' },
-    { id: '2', name: 'Alice Adebayo', email: 'alice.a@example.com', phone: '+234 808 234 5678', role: 'student', status: 'active', createdAt: '2024-09-01', studentId: 'PSC2200002' },
-    { id: '3', name: 'James Okafor', email: 'james.o@example.com', phone: '+234 807 345 6789', role: 'student', status: 'active', createdAt: '2024-09-02', studentId: 'PSC2200003' },
-    { id: '4', name: 'Mary Eze', email: 'mary.e@example.com', phone: '+234 806 456 7890', role: 'student', status: 'active', createdAt: '2024-09-03', studentId: 'PSC2200004' },
-    { id: '5', name: 'Prof. John', email: 'prof.john@uniben.edu', phone: '+234 803 111 2222', role: 'supervisor', status: 'active', createdAt: '2023-01-10', department: 'Computer Science' },
-    { id: '6', name: 'Dr. Jane Smith', email: 'jane.smith@uniben.edu', phone: '+234 803 222 3333', role: 'supervisor', status: 'active', createdAt: '2023-01-10', department: 'Computer Science' },
-    { id: '7', name: 'Dr. Alice Brown', email: 'alice.brown@uniben.edu', phone: '+234 803 333 4444', role: 'supervisor', status: 'active', createdAt: '2023-02-15', department: 'Computer Science' },
-    { id: '8', name: 'Admin User', email: 'admin@uniben.edu', phone: '+234 800 000 0001', role: 'admin', status: 'active', createdAt: '2022-01-01' },
-  ]);
+  const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([]);
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [activeStudents, setActiveStudents] = useState<ActiveStudent[]>([]);
+  const [archivedStudents, setArchivedStudents] = useState<ArchivedStudent[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [supervisors, setSupervisors] = useState<SupervisorProfile[]>([]);
+  const [studentsWork, setStudentsWork] = useState<StudentWork[]>([]);
+  const [studentData, setStudentData] = useState(emptyStudentData);
+  const [supervisorData, setSupervisorData] = useState(emptySupervisorData);
+  const [conversations] = useState<Message[]>([]);
+  const [chatMessages] = useState<Message[]>([]);
   const [userMgmtFilter, setUserMgmtFilter] = useState<'all' | 'student' | 'supervisor' | 'admin'>('all');
   const [userMgmtSearch, setUserMgmtSearch] = useState('');
   const [showUserModal, setShowUserModal] = useState(false);
@@ -112,6 +124,164 @@ export default function App() {
     localStorage.setItem('darkMode', String(darkMode));
   }, [darkMode]);
 
+  const loadAppData = async () => {
+    try {
+      const [usersResult, studentsResult, meetingsResult, documentsResult] = await Promise.allSettled([
+        getUsers(),
+        getStudents(),
+        getMeetingsApi(),
+        getDocumentsApi(),
+      ]);
+
+      if (usersResult.status === 'fulfilled') {
+        const mappedUsers = (usersResult.value as any[]).map((user: any) => ({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone ?? '',
+          role: (user.role ?? 'student') as ManagedUser['role'],
+          status: (user.status ?? 'active') as ManagedUser['status'],
+          createdAt: user.createdAt ? String(user.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          department: user.department ?? undefined,
+          studentId: user.studentId ?? undefined,
+        }));
+        setManagedUsers(mappedUsers);
+        setSupervisors(mappedUsers.filter(user => user.role === 'supervisor').map(user => ({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          department: user.department ?? 'Computer Science',
+          specialization: 'Academic supervision',
+          projectStudents: 0,
+          seminarStudents: 0,
+          maxCapacity: 10,
+        })));
+      }
+
+      if (studentsResult.status === 'fulfilled') {
+        const mappedStudents = (studentsResult.value as any[]).map((student: any) => ({
+          id: student.id,
+          name: student.name,
+          studentId: student.studentId ?? '',
+          email: student.email ?? '',
+          phone: student.phone ?? '',
+          type: (student.type ?? 'project') as StudentType,
+          supervisor: student.supervisorName ?? undefined,
+          supervisorId: student.supervisorId ?? undefined,
+          level: student.level ?? '',
+          status: (student.status === 'inactive' ? 'Inactive' : 'Active') as ActiveStudent['status'],
+        }));
+        setActiveStudents(mappedStudents);
+        setArchivedStudents(mappedStudents.map(student => ({
+          id: student.id,
+          name: student.name,
+          studentId: student.studentId,
+          phone: student.phone,
+          email: student.email,
+          projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
+          year: '2025',
+          grade: 'A',
+          supervisor: student.supervisor ?? 'Unassigned',
+          type: student.type,
+          level: student.level,
+          githubRepo: undefined,
+        })));
+        setStudentsWork(mappedStudents.map(student => ({
+          id: student.id,
+          name: student.name,
+          studentId: student.studentId,
+          type: student.type,
+          level: student.level,
+          projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
+          progress: 60,
+          submissions: [],
+          lastActivity: 'Recently updated',
+        })));
+      }
+
+      if (meetingsResult.status === 'fulfilled') {
+        const mappedMeetings = (meetingsResult.value as any[]).map((meeting: any) => ({
+          id: meeting.id,
+          title: meeting.title,
+          date: meeting.date,
+          time: meeting.time,
+          duration: meeting.duration ?? '30 mins',
+          location: meeting.location ?? 'Online',
+          type: (meeting.type === 'physical' ? 'physical' : 'virtual') as Meeting['type'],
+          meetLink: meeting.meetLink ?? undefined,
+          with: meeting.studentName ?? meeting.supervisorName ?? 'Team',
+          withRole: meeting.supervisorName ? 'Supervisor' : 'Student',
+          status: (meeting.status ?? 'upcoming') as Meeting['status'],
+          studentId: meeting.studentId ?? undefined,
+          level: meeting.level ?? undefined,
+          studentType: meeting.studentType as StudentType | undefined,
+        }));
+        setMeetings(mappedMeetings);
+      }
+
+      if (documentsResult.status === 'fulfilled') {
+        const mappedDocuments = (documentsResult.value as any[]).map((document: any) => ({
+          id: document.id,
+          title: document.title,
+          filename: document.filename ?? document.title,
+          date: document.date ? String(document.date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+          status: (document.status === 'Approved' || document.status === 'Pending' || document.status === 'Needs Revision' ? document.status : 'Pending') as Document['status'],
+          feedback: document.feedback ?? undefined,
+          studentId: document.studentId ?? undefined,
+          studentName: document.studentName ?? undefined,
+          googleDocLink: document.googleDocLink ?? undefined,
+          supervisorDocLink: document.supervisorDocLink ?? undefined,
+          githubRepo: document.githubRepo ?? undefined,
+        }));
+        setDocuments(mappedDocuments);
+      }
+
+      if (pendingAuthUserId) {
+        try {
+          const profile = await getUserById(pendingAuthUserId);
+          const studentProfile = await getStudentById(pendingAuthUserId);
+          setStudentData({
+            ...emptyStudentData,
+            name: profile.name ?? '',
+            studentId: studentProfile.studentId ?? profile.studentId ?? '',
+            level: studentProfile.level ?? '',
+            progress: studentProfile.progress ?? 0,
+            submissions: studentProfile.submissions ?? 0,
+            pendingTasks: studentProfile.pendingTasks ?? 0,
+            supervisor: {
+              name: studentProfile.supervisorName ?? '',
+              department: studentProfile.department ?? '',
+              initials: (studentProfile.supervisorName ?? '').split(' ').map((part: string) => part[0] ?? '').join('').slice(0, 2).toUpperCase() || 'ST',
+            },
+            project: {
+              title: studentProfile.projectTitle ?? '',
+              category: studentProfile.type === 'seminar' ? 'Seminar' : 'Project',
+              startDate: '',
+              expectedCompletion: '',
+            },
+          });
+          if (profile.role === 'supervisor') {
+            setSupervisorData({
+              ...emptySupervisorData,
+              name: profile.name ?? '',
+              department: profile.department ?? '',
+            });
+          }
+        } catch (profileError) {
+          console.warn('Unable to load profile details', profileError);
+        }
+      }
+    } catch (error) {
+      console.error('Unable to load app data', error);
+    }
+  };
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    void loadAppData();
+  }, [isLoggedIn, pendingAuthUserId]);
+
   // Registration form state
   const [regStep, setRegStep] = useState(1);
   const [regForm, setRegForm] = useState({
@@ -128,7 +298,6 @@ export default function App() {
     confirmPassword: '',
   });
   const [regErrors, setRegErrors] = useState<Record<string, string>>({});
-  const [verificationCode, setVerificationCode] = useState('');
   const [enteredCode, setEnteredCode] = useState('');
   const [verifyError, setVerifyError] = useState('');
   const [pendingUserName, setPendingUserName] = useState('');
@@ -137,66 +306,6 @@ export default function App() {
   const [verifyResendCooldown, setVerifyResendCooldown] = useState(0);
   const [verifyType, setVerifyType] = useState<'registration' | 'login'>('registration');
   const [pendingLoginRole, setPendingLoginRole] = useState<UserRole>('student');
-
-  // Simulated email sending function
-  const simulateEmailSend = (to: string, subject: string, code: string, type: 'login' | 'registration') => {
-    const emailContent = `
-╔════════════════════════════════════════════════════════════╗
-║           PROJECT SUPERVISION SYSTEM - EMAIL               ║
-╚════════════════════════════════════════════════════════════╝
-
-To: ${to}
-Subject: ${subject}
-
-Dear User,
-
-${type === 'login' 
-  ? 'You are attempting to log in to your Project Supervision account.' 
-  : 'Thank you for registering with the Project Supervision System.'}
-
-Your verification code is:
-
-    ┌─────────────────┐
-    │   ${code}   │
-    └─────────────────┘
-
-This code will expire in 10 minutes.
-
-${type === 'login'
-  ? 'If you did not attempt to log in, please ignore this email or contact support.'
-  : 'Please enter this code on the verification page to complete your registration.'}
-
-Best regards,
-Project Supervision System Team
-
-════════════════════════════════════════════════════════════
-This is a simulated email. In production, this would be sent
-via an email service provider (SendGrid, Mailgun, etc.)
-════════════════════════════════════════════════════════════
-    `;
-    
-    console.log('%c📧 EMAIL SENT (SIMULATED)', 'background: #4CAF50; color: white; padding: 8px 12px; font-size: 14px; font-weight: bold; border-radius: 4px;');
-    console.log(emailContent);
-    console.log('%c━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━', 'color: #4CAF50;');
-  };
-
-  // Mock data
-  const studentData = importedStudentData;
-  const supervisorData = importedSupervisorData;
-
-  const documents: Document[] = importedDocuments;
-  const conversations: Message[] = importedConversations;
-  const chatMessages: Message[] = importedChatMessages;
-
-  const archivedStudents: ArchivedStudent[] = importedArchivedStudents;
-
-  const activeStudents: ActiveStudent[] = importedActiveStudents;
-  
-  const supervisors: SupervisorProfile[] = importedSupervisors;
-  
-  const studentsWork: StudentWork[] = importedStudentsWork;
-
-  const meetings: Meeting[] = getMeetings(userRole);
 
   const renderAdminDashboard = () => {
     return (
@@ -465,7 +574,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
           <div className="flex justify-between items-center mb-4">
             <h1 className="text-xl">Messages</h1>
             <button
-              onClick={() => setShowVideoCall(true)}
+              onClick={openVideoCall}
               className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors"
               title="Start video call"
             >
@@ -509,7 +618,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
               </button>
               {/* Per-conversation video call button */}
               <button
-                onClick={() => setShowVideoCall(true)}
+                onClick={openVideoCall}
                 className={`w-9 h-9 ${isPurple ? 'bg-purple-50 text-purple-600 hover:bg-purple-100' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'} rounded-full flex items-center justify-center transition-colors flex-shrink-0`}
                 title="Start video call"
               >
@@ -519,47 +628,8 @@ via an email service provider (SendGrid, Mailgun, etc.)
           ))}
         </div>
 
-        {/* Video Call Modal */}
         {showVideoCall && (
-          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-            <div className="bg-gray-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl">
-              {/* Video area */}
-              <div className="relative bg-gray-800 h-64 flex items-center justify-center">
-                <div className="w-20 h-20 bg-blue-600 rounded-full flex items-center justify-center text-white text-2xl font-bold">PJ</div>
-                <div className="absolute top-3 right-3 w-20 h-14 bg-gray-700 rounded-xl flex items-center justify-center">
-                  <User className="w-6 h-6 text-gray-400" />
-                </div>
-                <div className="absolute bottom-3 left-3 bg-black/50 px-2 py-1 rounded-lg">
-                  <span className="text-white text-xs">Prof. John</span>
-                </div>
-                <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-green-500/90 px-2 py-1 rounded-full">
-                  <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-                  <span className="text-white text-xs font-medium">Live</span>
-                </div>
-              </div>
-              {/* Controls */}
-              <div className="p-5 flex items-center justify-center gap-4">
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Bell className="w-5 h-5" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Video className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => setShowVideoCall(false)}
-                  className="w-14 h-14 bg-red-500 rounded-full flex items-center justify-center text-white hover:bg-red-600 transition-colors shadow-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <MessageSquare className="w-5 h-5" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Users className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <VideoCallModal roomId={videoRoomId} onClose={() => setShowVideoCall(false)} />
         )}
       </div>
     );
@@ -594,7 +664,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
           </div>
           {/* Video call button in chat header */}
           <button
-            onClick={() => setShowVideoCall(true)}
+            onClick={openVideoCall}
             className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors"
             title="Start video call"
           >
@@ -640,45 +710,8 @@ via an email service provider (SendGrid, Mailgun, etc.)
           </div>
         </div>
 
-        {/* Video Call Modal */}
         {showVideoCall && (
-          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-            <div className="bg-gray-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl">
-              <div className="relative bg-gray-800 h-64 flex items-center justify-center">
-                <div className={`w-20 h-20 ${isPurple ? 'bg-purple-600' : 'bg-blue-600'} rounded-full flex items-center justify-center text-white text-2xl font-bold`}>{senderInitials}</div>
-                <div className="absolute top-3 right-3 w-20 h-14 bg-gray-700 rounded-xl flex items-center justify-center">
-                  <User className="w-6 h-6 text-gray-400" />
-                </div>
-                <div className="absolute bottom-3 left-3 bg-black/50 px-2 py-1 rounded-lg">
-                  <span className="text-white text-xs">{senderName}</span>
-                </div>
-                <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-green-500/90 px-2 py-1 rounded-full">
-                  <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-                  <span className="text-white text-xs font-medium">Live</span>
-                </div>
-              </div>
-              <div className="p-5 flex items-center justify-center gap-4">
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Bell className="w-5 h-5" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Video className="w-5 h-5" />
-                </button>
-                <button
-                  onClick={() => setShowVideoCall(false)}
-                  className="w-14 h-14 bg-red-500 rounded-full flex items-center justify-center text-white hover:bg-red-600 transition-colors shadow-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <MessageSquare className="w-5 h-5" />
-                </button>
-                <button className="w-12 h-12 bg-gray-700 rounded-full flex items-center justify-center text-white hover:bg-gray-600 transition-colors">
-                  <Users className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <VideoCallModal roomId={videoRoomId} onClose={() => setShowVideoCall(false)} />
         )}
       </div>
     );
@@ -866,92 +899,78 @@ via an email service provider (SendGrid, Mailgun, etc.)
 
   const [loginError, setLoginError] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
 
-    // For students, the identifier is their student ID; for supervisors it's email
     const isStudent = loginType === 'student';
-    const identifier = isStudent ? studentId : email;
+    const loginIdentifier = isStudent ? studentId : email;
 
-    if (!identifier.trim() || !password.trim()) {
+    if (!loginIdentifier.trim() || !password.trim()) {
       setLoginError(isStudent ? 'Please enter your Student ID and password.' : 'Please enter both email and password.');
       return;
     }
 
-    // Determine role based on credentials
-    // 'others' maps to the student dashboard role
-    let role: UserRole = loginType === 'others' ? 'student' : loginType;
+    const role: UserRole = loginType === 'others' ? 'student' : loginType;
 
-    // Admin credentials check (supervisor form only)
-    if (loginType === 'supervisor') {
-      if (
-        email.trim().toLowerCase() === 'jamesspen701@gmail.com' &&
-        password.trim() === 'Goodgod12345@'
-      ) {
-        role = 'admin';
-      } else if (email.trim().toLowerCase() === 'jamesspen701@gmail.com') {
-        setLoginError('Invalid credentials. Please check your password.');
-        return;
-      }
+    try {
+      const response = await loginUser({
+        identifier: loginIdentifier.trim(),
+        password: password.trim(),
+        role,
+      });
+
+      setPendingAuthUserId(response.userId);
+      setPendingUserEmail(response.identifier);
+      setPendingLoginRole(response.role as UserRole);
+      setVerifyType('login');
+      setEnteredCode('');
+      setVerifyError('');
+      setVerifyResendCooldown(60);
+      setShowVerify(true);
+      setCurrentPage('verify');
+
+      const verificationNotif = {
+        id: String(Date.now()),
+        title: 'Login Verification Code Sent',
+        body: `A 6-digit verification code has been sent to ${response.identifier}. Check your email inbox.`,
+        time: 'Just now',
+        read: false,
+      };
+      setNotifications(ns => [verificationNotif, ...ns]);
+    } catch (error: any) {
+      setLoginError(error?.message ?? 'Unable to log in. Please try again.');
     }
-
-    // Use student ID as display identifier for verification page
-    const displayIdentifier = isStudent ? `${identifier.trim()} (student)` : email.trim();
-
-    // Generate a 6-digit verification code for login
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    setVerificationCode(code);
-    setPendingUserEmail(displayIdentifier);
-    setPendingLoginRole(role);
-    setVerifyType('login');
-    setEnteredCode('');
-    setVerifyError('');
-    setVerifyResendCooldown(60);
-    setShowVerify(true);
-
-    // Simulate sending verification code
-    simulateEmailSend(
-      displayIdentifier,
-      'Login Verification Code - Project Supervision System',
-      code,
-      'login'
-    );
-
-    // Add notification for verification code sent
-    const verificationNotif = {
-      id: String(Date.now()),
-      title: 'Login Verification Code Sent',
-      body: `A 6-digit verification code has been generated for ${displayIdentifier}. Check the browser console for your code.`,
-      time: 'Just now',
-      read: false,
-    };
-    setNotifications(ns => [verificationNotif, ...ns]);
-
-    setCurrentPage('verify');
   };
 
-  const handleAssignSupervisor = (studentId: string, supervisorId: string) => {
-    // In a real app, this would make an API call
-    console.log(`Assigning supervisor ${supervisorId} to student ${studentId}`);
-    setShowAssignModal(false);
-    setSelectedStudentForAssign(null);
+  const handleAssignSupervisor = async (studentId: string, supervisorId: string) => {
+    try {
+      await assignSupervisorApi(studentId, supervisorId);
+      setActiveStudents(students => students.map(student => student.id === studentId ? { ...student, supervisor: managedUsers.find(user => user.id === supervisorId)?.name, supervisorId } : student));
+      setArchivedStudents(students => students.map(student => student.id === studentId ? { ...student, supervisor: managedUsers.find(user => user.id === supervisorId)?.name ?? student.supervisor } : student));
+      setShowAssignModal(false);
+      setSelectedStudentForAssign(null);
+    } catch (error: any) {
+      console.error('Unable to assign supervisor', error);
+    }
   };
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (!selectedDocument || !reviewAction || !reviewComment) return;
 
-    // In a real app, this would make an API call
-    console.log('Submitting review:', {
-      documentId: selectedDocument.id,
-      action: reviewAction,
-      comment: reviewComment
-    });
-
-    setShowReviewModal(false);
-    setSelectedDocument(null);
-    setReviewComment('');
-    setReviewAction('');
+    try {
+      await reviewDocumentApi(selectedDocument.id, {
+        status: reviewAction === 'approve' ? 'Approved' : 'Needs Revision',
+        feedback: reviewComment,
+      });
+      setDocuments(items => items.map(doc => doc.id === selectedDocument.id ? { ...doc, status: reviewAction === 'approve' ? 'Approved' : 'Needs Revision', feedback: reviewComment } : doc));
+      setShowReviewModal(false);
+      setSelectedDocument(null);
+      setReviewComment('');
+      setReviewAction('');
+    } catch (error: any) {
+      console.error('Unable to submit review', error);
+    }
   };
 
   const currentStudents = archivedStudents.filter(student => {
@@ -1058,39 +1077,51 @@ via an email service provider (SendGrid, Mailgun, etc.)
       else if (regStep === 2 && validateStep2()) setRegStep(3);
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       if (validateStep3()) {
-        // Generate a 6-digit verification code
-        const code = String(Math.floor(100000 + Math.random() * 900000));
-        setVerificationCode(code);
-        setPendingUserName(`${regForm.firstName} ${regForm.lastName}`);
-        setPendingUserEmail(regForm.email);
-        setEnteredCode('');
-        setVerifyError('');
-        setVerifyResendCooldown(60);
-        setShowVerify(true);
-        setVerifyType('registration');
-        
-        // Simulate sending email with verification code
-        simulateEmailSend(
-          regForm.email,
-          'Registration Verification Code - Project Supervision System',
-          code,
-          'registration'
-        );
-        
-        // Add notification for verification code sent
-        const verificationNotif = {
-          id: String(Date.now()),
-          title: 'Verification Code Sent',
-          body: `A 6-digit verification code has been sent to ${regForm.email}. Please check your email.`,
-          time: 'Just now',
-          read: false,
-        };
-        setNotifications(ns => [verificationNotif, ...ns]);
-        
-        setCurrentPage('verify');
+        try {
+          const name = `${regForm.firstName} ${regForm.lastName}`;
+          const role: RegisterPayload['role'] = regForm.studentCategory === 'supervisor' ? 'supervisor' : 'student';
+          const studentTypeValue: RegisterPayload['studentType'] = regForm.studentCategory === 'others'
+            ? 'others'
+            : (regForm.studentCategory === 'project' || regForm.studentCategory === 'seminar'
+              ? regForm.studentCategory
+              : 'project');
+          const payload: RegisterPayload = {
+            name,
+            email: regForm.email.trim(),
+            phone: regForm.phone.trim() || undefined,
+            studentId: regForm.matNo.trim() || undefined,
+            role,
+            password: regForm.password.trim(),
+            department: regForm.department.trim() || undefined,
+            studentType: studentTypeValue,
+            level: regForm.level || undefined,
+          };
+
+          const response = await registerUser(payload);
+          setPendingAuthUserId(response.id);
+          setPendingUserName(name);
+          setPendingUserEmail(response.email);
+          setEnteredCode('');
+          setVerifyError('');
+          setVerifyResendCooldown(60);
+          setShowVerify(true);
+          setVerifyType('registration');
+          setCurrentPage('verify');
+
+          const verificationNotif = {
+            id: String(Date.now()),
+            title: 'Verification Code Sent',
+            body: `A 6-digit verification code has been sent to ${response.email}. Please check your email.`,
+            time: 'Just now',
+            read: false,
+          };
+          setNotifications(ns => [verificationNotif, ...ns]);
+        } catch (error: any) {
+          setRegErrors({ form: error?.message ?? 'Unable to register. Please try again.' });
+        }
       }
     };
 
@@ -1659,7 +1690,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
                     <div className="flex gap-2">
                       {meeting.type === 'virtual' && (
                         <button
-                          onClick={() => setShowVideoCall(true)}
+                          onClick={openVideoCall}
                           className={`flex-1 py-2 ${isPurple ? 'bg-purple-600' : 'bg-blue-600'} text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1`}
                         >
                           <Video className="w-4 h-4" />
@@ -2091,7 +2122,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
       setShowUserModal(true);
     };
 
-    const saveUser = () => {
+    const saveUser = async () => {
       const errs: Record<string, string> = {};
       if (!userForm.name.trim()) errs.name = 'Name is required';
       if (!userForm.email.trim() || !/\S+@\S+\.\S+/.test(userForm.email)) errs.email = 'Valid email is required';
@@ -2101,33 +2132,75 @@ via an email service provider (SendGrid, Mailgun, etc.)
       setUserFormErrors(errs);
       if (Object.keys(errs).length > 0) return;
 
-      if (editingUser) {
-        setManagedUsers(us => us.map(u => u.id === editingUser.id ? {
-          ...u, name: userForm.name, email: userForm.email, phone: userForm.phone,
-          role: userForm.role, department: userForm.department, studentId: userForm.studentId,
-        } : u));
-      } else {
-        const newUser: ManagedUser = {
-          id: String(Date.now()), name: userForm.name, email: userForm.email, phone: userForm.phone,
-          role: userForm.role, status: 'active', createdAt: new Date().toISOString().split('T')[0],
-          department: userForm.department || undefined, studentId: userForm.studentId || undefined,
-        };
-        setManagedUsers(us => [...us, newUser]);
+      try {
+        if (editingUser) {
+          const updated = await updateUserApi(editingUser.id, {
+            name: userForm.name,
+            email: userForm.email,
+            phone: userForm.phone,
+            role: userForm.role,
+            department: userForm.department || undefined,
+            studentId: userForm.studentId || undefined,
+            status: editingUser.status,
+          });
+          setManagedUsers(us => us.map(u => u.id === editingUser.id ? {
+            ...u, name: userForm.name, email: userForm.email, phone: userForm.phone,
+            role: userForm.role, department: userForm.department, studentId: userForm.studentId,
+          } : u));
+        } else {
+          const created = await createUserApi({
+            name: userForm.name,
+            email: userForm.email,
+            phone: userForm.phone,
+            role: userForm.role,
+            password: userForm.password,
+            department: userForm.department || undefined,
+            studentId: userForm.studentId || undefined,
+            studentType: userForm.role === 'student' ? 'project' : undefined,
+          });
+          const newUser: ManagedUser = {
+            id: created.id, name: userForm.name, email: userForm.email, phone: userForm.phone,
+            role: userForm.role, status: 'active', createdAt: new Date().toISOString().split('T')[0],
+            department: userForm.department || undefined, studentId: userForm.studentId || undefined,
+          };
+          setManagedUsers(us => [...us, newUser]);
+        }
+        setShowUserModal(false);
+      } catch (error: any) {
+        setUserFormErrors({ form: error?.message ?? 'Unable to save user.' });
       }
-      setShowUserModal(false);
     };
 
-    const toggleStatus = (id: string) => {
-      setManagedUsers(us => us.map(u => u.id === id ? { ...u, status: u.status === 'active' ? 'inactive' : 'active' } : u));
+    const toggleStatus = async (id: string) => {
+      const target = managedUsers.find(user => user.id === id);
+      if (!target) return;
+      try {
+        await updateUserApi(id, { ...target, status: target.status === 'active' ? 'inactive' : 'active' });
+        setManagedUsers(us => us.map(u => u.id === id ? { ...u, status: u.status === 'active' ? 'inactive' : 'active' } : u));
+      } catch (error: any) {
+        console.error('Unable to update status', error);
+      }
     };
 
-    const changeRole = (id: string, role: ManagedUser['role']) => {
-      setManagedUsers(us => us.map(u => u.id === id ? { ...u, role } : u));
+    const changeRole = async (id: string, role: ManagedUser['role']) => {
+      const target = managedUsers.find(user => user.id === id);
+      if (!target) return;
+      try {
+        await updateUserApi(id, { ...target, role });
+        setManagedUsers(us => us.map(u => u.id === id ? { ...u, role } : u));
+      } catch (error: any) {
+        console.error('Unable to update role', error);
+      }
     };
 
-    const deleteUser = (id: string) => {
-      setManagedUsers(us => us.filter(u => u.id !== id));
-      setShowDeleteConfirm(null);
+    const deleteUser = async (id: string) => {
+      try {
+        await deleteUserApi(id);
+        setManagedUsers(us => us.filter(u => u.id !== id));
+        setShowDeleteConfirm(null);
+      } catch (error: any) {
+        console.error('Unable to delete user', error);
+      }
     };
 
     const savePassword = (id: string) => {
@@ -3598,7 +3671,7 @@ via an email service provider (SendGrid, Mailgun, etc.)
 
     const startMeeting = () => {
       setShowStartMeetingModal(false);
-      setShowVideoCall(true);
+      openVideoCall();
       setSelectedStudentsForCall([]);
     };
 
@@ -3953,87 +4026,94 @@ via an email service provider (SendGrid, Mailgun, etc.)
   }, [verifyResendCooldown]);
 
   // ─── Verification Screen ───────────────────────────────────────────────────
-  const handleVerify = () => {
-    if (enteredCode === verificationCode) {
+  const handleVerify = async () => {
+    if (enteredCode.length < 6) {
+      setVerifyError('Please enter the 6-digit code.');
+      return;
+    }
+
+    try {
+      await verifyOtp({ userId: pendingAuthUserId, code: enteredCode });
+
       if (verifyType === 'registration') {
-        // Add welcome notification for registration
+        const role = regForm.studentCategory === 'supervisor' ? 'supervisor' : 'student';
+        const normalizedStudentType = regForm.studentCategory === 'others'
+          ? 'others'
+          : regForm.studentCategory === 'seminar'
+            ? 'seminar'
+            : 'project';
+
+        setUserRole(role);
+        setStudentType(normalizedStudentType);
+        setLoginType(role === 'supervisor' ? 'supervisor' : normalizedStudentType === 'others' ? 'others' : 'student');
+        setIsLoggedIn(true);
+        setShowVerify(false);
+        setCurrentPage('dashboard');
+
         const welcomeNotif = {
           id: String(Date.now()),
           title: 'Welcome to Project Supervision!',
-          body: `Hi ${pendingUserName}, your account has been successfully created. You can now log in.`,
+          body: `Hi ${pendingUserName}, your account has been successfully created and you are now signed in.`,
           time: 'Just now',
           read: false,
         };
         setNotifications(ns => [welcomeNotif, ...ns]);
-        setShowVerify(false);
-        setCurrentPage('login');
         setRegStep(1);
         setRegForm({ firstName: '', lastName: '', email: '', phone: '', matNo: '', department: '', faculty: '', level: '', studentCategory: '', password: '', confirmPassword: '' });
+        setEmail('');
+        setPassword('');
+        setStudentId('');
       } else {
-        // Login verification successful
         setUserRole(pendingLoginRole);
-        // Set studentType based on loginType
         if (loginType === 'others') {
           setStudentType('others');
         }
         setIsLoggedIn(true);
         setShowVerify(false);
         setCurrentPage('dashboard');
-        
-        // Add login notification
+
         const loginNotif = {
           id: String(Date.now()),
           title: pendingLoginRole === 'admin' ? 'Welcome Back, Admin!' : 'Welcome Back!',
-          body: pendingLoginRole === 'admin' 
-            ? 'You have successfully signed in as administrator.' 
+          body: pendingLoginRole === 'admin'
+            ? 'You have successfully signed in as administrator.'
             : `You have successfully signed in as ${pendingLoginRole}.`,
           time: 'Just now',
           read: false,
         };
         setNotifications(ns => [loginNotif, ...ns]);
-        
-        // Clear login form
         setEmail('');
         setPassword('');
       }
-    } else {
-      setVerifyError('Incorrect code. Please try again.');
+    } catch (error: any) {
+      setVerifyError(error?.message ?? 'Incorrect code. Please try again.');
     }
   };
 
-  const handleResend = () => {
-    if (verifyResendCooldown > 0) return;
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    setVerificationCode(code);
-    setEnteredCode('');
-    setVerifyError('');
-    setVerifyResendCooldown(60);
-    
-    // Simulate sending email with new verification code
-    simulateEmailSend(
-      pendingUserEmail,
-      verifyType === 'login' 
-        ? 'Login Verification Code - Project Supervision System' 
-        : 'Registration Verification Code - Project Supervision System',
-      code,
-      verifyType
-    );
-    
-    // Add notification for verification code resent
-    const resendNotif = {
-      id: String(Date.now()),
-      title: 'Verification Code Resent',
-      body: `A new 6-digit verification code has been sent to ${pendingUserEmail}.`,
-      time: 'Just now',
-      read: false,
-    };
-    setNotifications(ns => [resendNotif, ...ns]);
+  const handleResend = async () => {
+    if (verifyResendCooldown > 0 || !pendingAuthUserId) return;
+    try {
+      await resendOtp({ userId: pendingAuthUserId });
+      setEnteredCode('');
+      setVerifyError('');
+      setVerifyResendCooldown(60);
+
+      const resendNotif = {
+        id: String(Date.now()),
+        title: 'Verification Code Resent',
+        body: `A new 6-digit verification code has been sent to ${pendingUserEmail}.`,
+        time: 'Just now',
+        read: false,
+      };
+      setNotifications(ns => [resendNotif, ...ns]);
+    } catch (error: any) {
+      setVerifyError(error?.message ?? 'Unable to resend code.');
+    }
   };
 
   const renderVerify = () => {
     return (
       <VerifyPage
-        verificationCode={verificationCode}
         enteredCode={enteredCode}
         setEnteredCode={setEnteredCode}
         verifyError={verifyError}
