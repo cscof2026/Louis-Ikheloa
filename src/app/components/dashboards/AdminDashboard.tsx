@@ -186,7 +186,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="flex justify-between items-center mb-3">
           <h2 className="font-semibold">Unassigned Students</h2>
           <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">
-            {activeStudents.filter(s => !s.supervisor).length}
+            {unassignedStudents.length}
           </span>
         </div>
         <div className="space-y-3">
