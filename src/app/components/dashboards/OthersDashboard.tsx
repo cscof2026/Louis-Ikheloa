@@ -1,8 +1,29 @@
 import React from 'react';
 import { Bell, Calendar, Check, Send, Upload } from 'lucide-react';
-import type { Page } from '../../types';
+import type { Document, Meeting } from '../../types';
 
 interface OthersDashboardProps {
+  studentData: {
+    name: string;
+    studentId: string;
+    level: string;
+    progress: number;
+    submissions: number;
+    pendingTasks: number;
+    supervisor: {
+      name: string;
+      department: string;
+      initials: string;
+    };
+    project?: {
+      title: string;
+      category: string;
+      startDate: string;
+      expectedCompletion: string;
+    };
+  };
+  documents: Document[];
+  meetings: Meeting[];
   notifications: Array<{ id: string; read: boolean }>;
   setShowNotifications: (show: boolean) => void;
   setSelectedChat: (id: string | null) => void;
@@ -10,19 +31,40 @@ interface OthersDashboardProps {
 }
 
 export const OthersDashboard: React.FC<OthersDashboardProps> = ({
+  studentData,
+  documents,
+  meetings,
   notifications,
   setShowNotifications,
   setSelectedChat,
   setCurrentPage
 }) => {
+  const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const recentActivities = [
+    ...documents.slice(0, 2).map(doc => ({
+      id: doc.id,
+      title: `Document updated: ${doc.title}`,
+      subtitle: doc.status,
+      icon: Upload,
+      accent: 'blue',
+    })),
+    ...(nextMeeting ? [{
+      id: nextMeeting.id,
+      title: `Meeting: ${nextMeeting.title}`,
+      subtitle: `${nextMeeting.date} • ${nextMeeting.time}`,
+      icon: Calendar,
+      accent: 'purple',
+    }] : []),
+  ];
+
   return (
     <div className="pb-20">
       {/* Header */}
       <div className="bg-gradient-to-br from-purple-600 to-purple-500 text-white p-6 rounded-b-3xl">
         <div className="flex justify-between items-start mb-6">
           <div>
-            <h1 className="text-2xl mb-1">Welcome, Researcher!</h1>
-            <p className="text-purple-100 text-sm mb-1.5">ID: INT2200000</p>
+            <h1 className="text-2xl mb-1">Welcome, {studentData.name || 'Researcher'}!</h1>
+            <p className="text-purple-100 text-sm mb-1.5">ID: {studentData.studentId || 'Not assigned'}</p>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full">Intern/Researcher</span>
               <span className="text-xs bg-white/20 text-white px-2 py-0.5 rounded-full">Other</span>
@@ -42,7 +84,7 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
         <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4">
           <div className="flex justify-between items-center mb-2">
             <span className="text-sm">Research Progress</span>
-            <span className="text-2xl">70%</span>
+            <span className="text-2xl">{studentData.progress}%</span>
           </div>
           <div className="w-full bg-white/20 rounded-full h-2">
             <div className="bg-white rounded-full h-2" style={{ width: '70%' }}></div>
@@ -56,14 +98,14 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
           <div className="w-10 h-10 bg-purple-100 rounded-full flex items-center justify-center mb-2">
             <Upload className="w-5 h-5 text-purple-600" />
           </div>
-          <div className="text-3xl mb-1">6</div>
+          <div className="text-3xl mb-1">{documents.length}</div>
           <div className="text-gray-600 text-sm">Documents</div>
         </div>
         <div className="bg-white rounded-2xl p-4 shadow-sm">
           <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center mb-2">
             <Calendar className="w-5 h-5 text-blue-600" />
           </div>
-          <div className="text-3xl mb-1">2</div>
+          <div className="text-3xl mb-1">{meetings.length}</div>
           <div className="text-gray-600 text-sm">Meetings</div>
         </div>
       </div>
@@ -72,8 +114,8 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
       <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
         <h2 className="font-semibold mb-3">Current Research</h2>
         <div className="bg-purple-50 rounded-xl p-3 mb-3">
-          <h3 className="font-medium text-sm mb-1">Smart Irrigation System Using IoT and ML</h3>
-          <p className="text-xs text-gray-600 mb-2">Agricultural Technology Research</p>
+          <h3 className="font-medium text-sm mb-1">{studentData.project?.title || 'Research project in progress'}</h3>
+          <p className="text-xs text-gray-600 mb-2">{studentData.project?.category || 'Research activity'}</p>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded">IoT</span>
             <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded">Machine Learning</span>
@@ -127,9 +169,9 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
               <Calendar className="w-4 h-4 text-gray-400" />
-              <span className="text-sm">Research Progress Review</span>
+              <span className="text-sm">{nextMeeting?.title || 'Research Progress Review'}</span>
             </div>
-            <div className="text-xs text-gray-500 mb-1">November 18, 2025 • 10:30 AM</div>
+            <div className="text-xs text-gray-500 mb-1">{nextMeeting ? `${nextMeeting.date} • ${nextMeeting.time}` : 'No meeting scheduled yet'}</div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 text-gray-400">📹</div>
               <span className="text-xs text-gray-500">In-App Video Call</span>
@@ -145,33 +187,20 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
           <h2 className="font-semibold">Recent Activities</h2>
         </div>
         <div className="space-y-3">
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
-              <Check className="w-4 h-4 text-green-600" />
-            </div>
-            <div className="flex-1">
-              <div className="text-sm">Data Collection Report Approved</div>
-              <div className="text-xs text-gray-500">2 days ago</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
-              <Upload className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="flex-1">
-              <div className="text-sm">Uploaded Research Methodology</div>
-              <div className="text-xs text-gray-500">5 days ago</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
-              <Calendar className="w-4 h-4 text-purple-600" />
-            </div>
-            <div className="flex-1">
-              <div className="text-sm">Meeting with Dr. Jane Smith</div>
-              <div className="text-xs text-gray-500">1 week ago</div>
-            </div>
-          </div>
+          {recentActivities.map((activity) => {
+            const Icon = activity.icon;
+            return (
+              <div key={activity.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                <div className={`w-8 h-8 ${activity.accent === 'purple' ? 'bg-purple-100' : 'bg-blue-100'} rounded-full flex items-center justify-center`}>
+                  <Icon className={`w-4 h-4 ${activity.accent === 'purple' ? 'text-purple-600' : 'text-blue-600'}`} />
+                </div>
+                <div className="flex-1">
+                  <div className="text-sm">{activity.title}</div>
+                  <div className="text-xs text-gray-500">{activity.subtitle}</div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

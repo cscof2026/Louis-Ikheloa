@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bell, Upload, Calendar, Check, X, FileText, Github, Link as LinkIcon, Send, ChevronRight } from 'lucide-react';
-import type { Document, Page } from '../types';
+import type { Document, Meeting } from '../types';
 
 interface OthersResearchPageProps {
   researchData: {
@@ -8,8 +8,10 @@ interface OthersResearchPageProps {
     studentId: string;
     level: string;
     type: string;
+    supervisorName?: string;
   };
   documents: Document[];
+  meetings: Meeting[];
   researchTab: 'overview' | 'documents' | 'milestones';
   setResearchTab: (tab: 'overview' | 'documents' | 'milestones') => void;
   newDocGoogleLink: string;
@@ -23,6 +25,7 @@ interface OthersResearchPageProps {
 export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
   researchData,
   documents,
+  meetings,
   researchTab,
   setResearchTab,
   newDocGoogleLink,
@@ -34,6 +37,7 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
 }) => {
   const [uploadMethod, setUploadMethod] = useState<'file' | 'google' | 'github'>('file');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
 
   return (
     <div className="pb-20">
@@ -62,7 +66,7 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
         <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4">
           <div className="flex justify-between items-center mb-2">
             <span className="text-sm">Research Progress</span>
-            <span className="text-2xl">70%</span>
+            <span className="text-2xl">{documents.length > 0 ? Math.min(100, 40 + documents.length * 10) : 40}%</span>
           </div>
           <div className="w-full bg-white/20 rounded-full h-2">
             <div className="bg-white rounded-full h-2" style={{ width: '70%' }}></div>
@@ -94,8 +98,8 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <h2 className="font-semibold mb-3">Current Research</h2>
             <div className="bg-purple-50 rounded-xl p-3 mb-3">
-              <h3 className="font-medium text-sm mb-1">Smart Irrigation System Using IoT and ML</h3>
-              <p className="text-xs text-gray-600 mb-2">Agricultural Technology Research</p>
+              <h3 className="font-medium text-sm mb-1">{researchData.name ? `${researchData.name}'s research` : 'Current research project'}</h3>
+              <p className="text-xs text-gray-600 mb-2">{researchData.level ? 'Research activity' : 'Research activity'}</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded">IoT</span>
                 <span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded">Machine Learning</span>
@@ -120,14 +124,14 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
               <div className="w-10 h-10 bg-purple-100 rounded-full flex items-center justify-center mb-2">
                 <Upload className="w-5 h-5 text-purple-600" />
               </div>
-              <div className="text-3xl mb-1">6</div>
+              <div className="text-3xl mb-1">{documents.length}</div>
               <div className="text-gray-600 text-sm">Documents</div>
             </div>
             <div className="bg-white rounded-2xl p-4 shadow-sm">
               <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center mb-2">
                 <Calendar className="w-5 h-5 text-blue-600" />
               </div>
-              <div className="text-3xl mb-1">2</div>
+              <div className="text-3xl mb-1">{meetings.length}</div>
               <div className="text-gray-600 text-sm">Meetings</div>
             </div>
           </div>
@@ -141,7 +145,7 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
                   DR
                 </div>
                 <div>
-                  <div className="font-medium">Dr. Jane Smith</div>
+                  <div className="font-medium">{researchData.supervisorName || 'Assigned Supervisor'}</div>
                   <div className="text-sm text-gray-500">Research Coordinator</div>
                 </div>
               </div>
@@ -161,14 +165,14 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
                   <Calendar className="w-4 h-4 text-gray-400" />
-                  <span className="text-sm">Research Progress Review</span>
+                  <span className="text-sm">{nextMeeting?.title || 'Research progress review'}</span>
                 </div>
-                <div className="text-xs text-gray-500 mb-1">November 18, 2025 • 10:30 AM</div>
+                <div className="text-xs text-gray-500 mb-1">{nextMeeting ? `${nextMeeting.date} • ${nextMeeting.time}` : 'No meeting scheduled yet'}</div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 text-gray-400">📹</div>
                   <span className="text-xs text-gray-500">In-App Video Call</span>
                 </div>
-                <div className="mt-2 text-purple-600 text-sm">In 7 days</div>
+                <div className="mt-2 text-purple-600 text-sm">{nextMeeting ? 'Upcoming' : 'No meeting scheduled'}</div>
               </div>
             </div>
           </div>
@@ -179,33 +183,28 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
               <h2 className="font-semibold">Recent Activities</h2>
             </div>
             <div className="space-y-3">
-              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
-                  <Check className="w-4 h-4 text-green-600" />
+              {documents.slice(0, 3).map((doc) => (
+                <div key={doc.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                  <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                    <Check className="w-4 h-4 text-green-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="text-sm">{doc.title}</div>
+                    <div className="text-xs text-gray-500">{doc.status} • {doc.date}</div>
+                  </div>
                 </div>
-                <div className="flex-1">
-                  <div className="text-sm">Data Collection Report Approved</div>
-                  <div className="text-xs text-gray-500">2 days ago</div>
+              ))}
+              {nextMeeting && (
+                <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                  <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
+                    <Calendar className="w-4 h-4 text-purple-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="text-sm">{nextMeeting.title}</div>
+                    <div className="text-xs text-gray-500">{nextMeeting.date} • {nextMeeting.time}</div>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
-                  <Upload className="w-4 h-4 text-blue-600" />
-                </div>
-                <div className="flex-1">
-                  <div className="text-sm">Uploaded Research Methodology</div>
-                  <div className="text-xs text-gray-500">5 days ago</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
-                  <Calendar className="w-4 h-4 text-purple-600" />
-                </div>
-                <div className="flex-1">
-                  <div className="text-sm">Meeting with Dr. Jane Smith</div>
-                  <div className="text-xs text-gray-500">1 week ago</div>
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </div>

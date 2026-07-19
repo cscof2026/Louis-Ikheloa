@@ -58,6 +58,10 @@ export default function App() {
   const [supTypeFilter, setSupTypeFilter] = useState<'all' | 'project' | 'seminar' | 'others'>('all');
   const [supLevelFilter, setSupLevelFilter] = useState('');
   const [archiveLevelFilter, setArchiveLevelFilter] = useState('');
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [adminStudentSearch, setAdminStudentSearch] = useState('');
+  const [adminSupervisorSearch, setAdminSupervisorSearch] = useState('');
+  const [supervisorStudentSearch, setSupervisorStudentSearch] = useState('');
   const [selectedStudentWork, setSelectedStudentWork] = useState<StudentWork | null>(null);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
@@ -282,6 +286,50 @@ export default function App() {
     void loadAppData();
   }, [isLoggedIn, pendingAuthUserId]);
 
+  useEffect(() => {
+    setStudentsWork(activeStudents.map(student => {
+      const studentDocs = documents.filter(doc => doc.studentId === student.id || doc.studentName === student.name);
+      const approvedDocs = studentDocs.filter(doc => doc.status === 'Approved').length;
+      const pendingDocs = studentDocs.filter(doc => doc.status === 'Pending').length;
+      const needsRevisionDocs = studentDocs.filter(doc => doc.status === 'Needs Revision').length;
+      const progress = Math.min(100, 30 + approvedDocs * 20 + (studentDocs.length > 0 ? 10 : 0) + (pendingDocs > 0 ? 5 : 0));
+
+      return {
+        id: student.id,
+        name: student.name,
+        studentId: student.studentId,
+        type: student.type,
+        level: student.level,
+        projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
+        progress,
+        submissions: studentDocs,
+        lastActivity: studentDocs.length > 0 ? studentDocs[0].date : 'No submissions yet',
+        githubRepo: studentDocs.find(doc => doc.githubRepo)?.githubRepo,
+      } satisfies StudentWork;
+    }));
+  }, [activeStudents, documents]);
+
+  useEffect(() => {
+    setSupervisors(managedUsers
+      .filter(user => user.role === 'supervisor')
+      .map(user => {
+        const assignedStudents = activeStudents.filter(student => student.supervisorId === user.id || student.supervisor === user.name);
+        const projectStudents = assignedStudents.filter(student => student.type === 'project').length;
+        const seminarStudents = assignedStudents.filter(student => student.type === 'seminar').length;
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          department: user.department ?? 'Computer Science',
+          specialization: 'Academic supervision',
+          projectStudents,
+          seminarStudents,
+          maxCapacity: 10,
+        } satisfies SupervisorProfile;
+      }));
+  }, [activeStudents, managedUsers]);
+
   // Registration form state
   const [regStep, setRegStep] = useState(1);
   const [regForm, setRegForm] = useState({
@@ -330,6 +378,18 @@ export default function App() {
     } else if (userRole === 'student' && studentType === 'others') {
       return (
         <OthersDashboard
+          studentData={{
+            name: studentData.name || 'Researcher',
+            studentId: studentData.studentId || '',
+            level: studentData.level || '',
+            progress: studentData.progress || 0,
+            submissions: studentData.submissions || 0,
+            pendingTasks: studentData.pendingTasks || 0,
+            supervisor: studentData.supervisor,
+            project: studentData.project,
+          }}
+          documents={documents}
+          meetings={meetings}
           notifications={notifications}
           setShowNotifications={setShowNotifications}
           setSelectedChat={setSelectedChat}
@@ -372,12 +432,14 @@ export default function App() {
       return (
         <OthersResearchPage
           researchData={{
-            name: 'Researcher Name',
-            studentId: 'INT2200000',
-            level: 'undergraduate-ft',
-            type: 'others'
+            name: studentData.name || 'Researcher',
+            studentId: studentData.studentId || '',
+            level: studentData.level || '',
+            type: 'others',
+            supervisorName: studentData.supervisor.name || 'Assigned Supervisor',
           }}
           documents={documents}
+          meetings={meetings}
           researchTab={researchTab}
           setResearchTab={setResearchTab}
           newDocGoogleLink={newDocGoogleLink}
@@ -393,6 +455,7 @@ export default function App() {
         <StudentProjectPage
           studentData={studentData}
           documents={documents}
+          meetings={meetings}
           projectTab={projectTab}
           setProjectTab={setProjectTab}
           newDocGoogleLink={newDocGoogleLink}
@@ -739,6 +802,15 @@ export default function App() {
   };
 
   const renderArchive = () => {
+    const filteredArchiveStudents = currentStudents.filter(student => {
+      if (!archiveSearch.trim()) return true;
+      const term = archiveSearch.toLowerCase();
+      return [student.name, student.studentId, student.projectTitle, student.supervisor, student.email]
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+
     return (
       <div className="pb-20">
         {/* Header */}
@@ -793,8 +865,8 @@ export default function App() {
 
         {/* Archived Students — grouped by level */}
         <div className="px-4 pt-4 pb-4 space-y-6">
-          {(archiveLevelFilter ? [archiveLevelFilter] : LEVEL_ORDER.filter(lv => currentStudents.some(s => s.level === lv))).map(lv => {
-            const group = currentStudents.filter(s => s.level === lv);
+          {(archiveLevelFilter ? [archiveLevelFilter] : LEVEL_ORDER.filter(lv => filteredArchiveStudents.some(s => s.level === lv))).map(lv => {
+            const group = filteredArchiveStudents.filter(s => s.level === lv);
             if (!group.length) return null;
             return (
               <div key={lv}>
@@ -894,7 +966,7 @@ export default function App() {
               </div>
             );
           })}
-          {currentStudents.length === 0 && (
+          {filteredArchiveStudents.length === 0 && (
             <div className="text-center py-10 text-gray-400 text-sm">No archived students match the selected filters.</div>
           )}
         </div>
@@ -989,13 +1061,15 @@ export default function App() {
       adminStudentFilter === 'assigned' ? !!student.supervisor :
       adminStudentFilter === 'unassigned' ? !student.supervisor : true;
     const passesLevel = adminLevelFilter ? student.level === adminLevelFilter : true;
-    return passesAssignment && passesLevel;
+    const passesSearch = !adminStudentSearch || [student.name, student.studentId, student.email, student.supervisor ?? ''].join(' ').toLowerCase().includes(adminStudentSearch.toLowerCase());
+    return passesAssignment && passesLevel && passesSearch;
   });
 
   const filteredStudentsWork = studentsWork.filter(s => {
     const passesType = supTypeFilter !== 'all' ? s.type === supTypeFilter : true;
     const passesLevel = supLevelFilter ? s.level === supLevelFilter : true;
-    return passesType && passesLevel;
+    const passesSearch = !supervisorStudentSearch || [s.name, s.studentId, s.projectTitle].join(' ').toLowerCase().includes(supervisorStudentSearch.toLowerCase());
+    return passesType && passesLevel && passesSearch;
   });
 
   const handleLogout = () => {
@@ -1782,6 +1856,8 @@ export default function App() {
             <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
+              value={adminStudentSearch}
+              onChange={(e) => setAdminStudentSearch(e.target.value)}
               placeholder="Search students..."
               className="w-full pl-10 pr-4 py-3 rounded-lg text-gray-900"
             />
@@ -1894,6 +1970,8 @@ export default function App() {
             <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
+              value={adminSupervisorSearch}
+              onChange={(e) => setAdminSupervisorSearch(e.target.value)}
               placeholder="Search supervisors..."
               className="w-full pl-10 pr-4 py-3 rounded-lg text-gray-900"
             />
@@ -1902,7 +1980,15 @@ export default function App() {
 
         {/* Supervisors List */}
         <div className="p-4 space-y-3">
-          {supervisors.map((supervisor) => {
+          {supervisors.filter(supervisor => {
+            const term = adminSupervisorSearch.toLowerCase();
+            return !term || [supervisor.name, supervisor.email, supervisor.department].join(' ').toLowerCase().includes(term);
+          }).length === 0 ? (
+            <div className="text-center py-8 text-sm text-gray-500">No supervisors match the current search.</div>
+          ) : supervisors.filter(supervisor => {
+            const term = adminSupervisorSearch.toLowerCase();
+            return !term || [supervisor.name, supervisor.email, supervisor.department].join(' ').toLowerCase().includes(term);
+          }).map((supervisor) => {
             const total = supervisor.projectStudents + supervisor.seminarStudents;
             const percentage = (total / supervisor.maxCapacity) * 100;
             return (
@@ -2525,6 +2611,8 @@ export default function App() {
             <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
+              value={supervisorStudentSearch}
+              onChange={(e) => setSupervisorStudentSearch(e.target.value)}
               placeholder="Search students..."
               className="w-full pl-10 pr-4 py-3 rounded-lg text-gray-900"
             />
@@ -2986,6 +3074,19 @@ export default function App() {
   const renderSettingsSubPage = () => {
     // Only use purple if user is a student with "others" type
     const isPurple = userRole === 'student' && studentType === 'others';
+    const currentProfileUser = managedUsers.find(user => user.id === pendingAuthUserId) ?? managedUsers.find(user => user.email === (pendingUserEmail || email));
+    const currentStudentProfile = activeStudents.find(student => student.id === pendingAuthUserId) ?? activeStudents.find(student => student.studentId === studentData.studentId);
+    const profileDisplayName = userRole === 'student'
+      ? studentData.name || currentStudentProfile?.name || 'Student'
+      : userRole === 'supervisor'
+        ? supervisorData.name || currentProfileUser?.name || 'Supervisor'
+        : currentProfileUser?.name || 'Admin';
+    const profileDisplayEmail = pendingUserEmail || email || currentProfileUser?.email || 'user@university.edu';
+    const profilePhone = currentProfileUser?.phone || currentStudentProfile?.phone || '';
+    const profileDepartment = userRole === 'student'
+      ? (studentData.supervisor.department || currentProfileUser?.department || 'Computer Science')
+      : (currentProfileUser?.department || 'Computer Science');
+    const profileSpecialization = currentProfileUser?.department || 'Machine Learning & AI';
 
     const BackHeader = ({ title, subtitle }: { title: string; subtitle: string }) => (
       <div className={`bg-gradient-to-r ${isPurple ? 'from-purple-600 to-purple-700' : 'from-blue-600 to-blue-700'} text-white p-6 flex items-center gap-3`}>
@@ -3074,26 +3175,26 @@ export default function App() {
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-700 block mb-1.5">Full Name</label>
-                <input type="text" defaultValue={userRole === 'student' ? 'John Smith' : userRole === 'supervisor' ? 'Dr. Sarah Johnson' : 'Admin User'} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
+                <input type="text" defaultValue={profileDisplayName} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-700 block mb-1.5">Email Address</label>
-                <input type="email" defaultValue={email || 'user@university.edu'} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
+                <input type="email" defaultValue={profileDisplayEmail} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-700 block mb-1.5">Phone Number</label>
-                <input type="tel" placeholder="+234 000 0000 000" className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
+                <input type="tel" defaultValue={profilePhone} placeholder="+234 000 0000 000" className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
               </div>
               {userRole === 'student' && (
                 <div>
                   <label className="text-sm font-medium text-gray-700 block mb-1.5">Department</label>
-                  <input type="text" defaultValue="Computer Science" className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
+                  <input type="text" defaultValue={profileDepartment} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
                 </div>
               )}
               {userRole === 'supervisor' && (
                 <div>
                   <label className="text-sm font-medium text-gray-700 block mb-1.5">Specialization</label>
-                  <input type="text" defaultValue="Machine Learning & AI" className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
+                  <input type="text" defaultValue={profileSpecialization} className={`w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 ${studentType === 'others' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`} />
                 </div>
               )}
             </div>
@@ -3311,6 +3412,20 @@ export default function App() {
 
     // Only use purple if user is a student with "others" type
     const isPurple = userRole === 'student' && studentType === 'others';
+    const currentProfileUser = managedUsers.find(user => user.id === pendingAuthUserId) ?? managedUsers.find(user => user.email === (pendingUserEmail || email));
+    const currentStudentProfile = activeStudents.find(student => student.id === pendingAuthUserId) ?? activeStudents.find(student => student.studentId === studentData.studentId);
+    const displayName = userRole === 'student'
+      ? studentData.name || currentStudentProfile?.name || 'Student'
+      : userRole === 'supervisor'
+        ? supervisorData.name || currentProfileUser?.name || 'Supervisor'
+        : currentProfileUser?.name || 'Admin';
+    const displayEmail = pendingUserEmail || email || currentProfileUser?.email || 'user@university.edu';
+    const displayStudentId = studentData.studentId || studentId || currentStudentProfile?.studentId || 'Not assigned';
+    const displayDepartment = userRole === 'student'
+      ? (studentData.supervisor.department || currentProfileUser?.department || 'Computer Science')
+      : (currentProfileUser?.department || 'Computer Science');
+    const displayFaculty = studentData.project?.category || currentProfileUser?.department || 'Engineering';
+    const displayLevel = studentData.level || 'Not set';
 
     return (
       <div className="pb-20">
@@ -3340,13 +3455,13 @@ export default function App() {
                 </div>
                 <div className="flex-1">
                   <h3 className="font-semibold">
-                    {userRole === 'student' ? 'John Smith' : userRole === 'supervisor' ? 'Dr. Sarah Johnson' : 'Admin User'}
+                    {displayName}
                   </h3>
-                  <p className="text-sm text-gray-500">{email || 'user@university.edu'}</p>
+                  <p className="text-sm text-gray-500">{displayEmail}</p>
                   {userRole === 'student' && (
                     <div className="flex items-center gap-2 mt-1">
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-medium">UG-FT</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">Project</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-medium">{studentData.level || 'Level not set'}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">{studentData.project?.category || studentType === 'others' ? 'Research' : 'Project'}</span>
                     </div>
                   )}
                 </div>
@@ -3359,19 +3474,19 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-3 pt-3 border-t border-gray-100">
                   <div>
                     <p className="text-xs text-gray-500">Student ID</p>
-                    <p className="font-medium text-sm">{studentId || 'STU2024001'}</p>
+                    <p className="font-medium text-sm">{displayStudentId}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">Department</p>
-                    <p className="font-medium text-sm">Computer Science</p>
+                    <p className="font-medium text-sm">{displayDepartment}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">Faculty</p>
-                    <p className="font-medium text-sm">Engineering</p>
+                    <p className="font-medium text-sm">{displayFaculty}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">Level</p>
-                    <p className="font-medium text-sm">Undergraduate FT</p>
+                    <p className="font-medium text-sm">{displayLevel}</p>
                   </div>
                 </div>
               )}

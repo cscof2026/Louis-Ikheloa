@@ -1,6 +1,6 @@
 import React from 'react';
 import { Bell, Calendar, Check, Upload, Clock, Eye, X, FileText } from 'lucide-react';
-import type { Document } from '../types';
+import type { Document, Meeting } from '../types';
 
 interface StudentProjectPageProps {
   studentData: {
@@ -23,6 +23,7 @@ interface StudentProjectPageProps {
     };
   };
   documents: Document[];
+  meetings: Meeting[];
   projectTab: 'overview' | 'documents' | 'milestones';
   setProjectTab: (tab: 'overview' | 'documents' | 'milestones') => void;
   newDocGoogleLink: string;
@@ -36,6 +37,7 @@ interface StudentProjectPageProps {
 export function StudentProjectPage({
   studentData,
   documents,
+  meetings,
   projectTab,
   setProjectTab,
   newDocGoogleLink,
@@ -45,6 +47,8 @@ export function StudentProjectPage({
   notifications,
   setShowNotifications,
 }: StudentProjectPageProps) {
+  const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
+
   return (
     <div className="pb-20">
       {/* Header */}
@@ -156,14 +160,14 @@ export function StudentProjectPage({
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
                   <Calendar className="w-4 h-4 text-gray-400" />
-                  <span className="text-sm">Chapter 4 Progress Review</span>
+                  <span className="text-sm">{nextMeeting?.title || 'Project progress review'}</span>
                 </div>
-                <div className="text-xs text-gray-500 mb-1">November 15, 2025 • 2:00 PM</div>
+                <div className="text-xs text-gray-500 mb-1">{nextMeeting ? `${nextMeeting.date} • ${nextMeeting.time}` : 'No meeting scheduled yet'}</div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 text-gray-400">📍</div>
                   <span className="text-xs text-gray-500">CS Dept. Office, Room 301</span>
                 </div>
-                <div className="mt-2 text-blue-600 text-sm font-medium">In 4 days</div>
+                <div className="mt-2 text-blue-600 text-sm font-medium">{nextMeeting ? 'Upcoming' : 'No meeting scheduled'}</div>
               </div>
             </div>
           </div>
