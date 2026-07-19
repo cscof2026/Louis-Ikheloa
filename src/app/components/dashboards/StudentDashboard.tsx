@@ -10,6 +10,8 @@ interface StudentDashboardProps {
   setShowNotifications: (show: boolean) => void;
   setSelectedChat: (id: string | null) => void;
   setCurrentPage: (page: any) => void;
+  meetings: Meeting[];
+  documents: Document[];
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({

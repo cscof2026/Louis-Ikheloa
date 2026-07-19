@@ -345,6 +345,8 @@ export default function App() {
           setShowNotifications={setShowNotifications}
           setSelectedChat={setSelectedChat}
           setCurrentPage={setCurrentPage}
+          meetings={meetings}
+          documents={documents}
         />
       );
     } else {
@@ -356,6 +358,9 @@ export default function App() {
           setShowStartMeetingModal={setShowStartMeetingModal}
           setShowBroadcast={setShowBroadcast}
           setCurrentPage={setCurrentPage}
+          students={activeStudents}
+          documents={documents}
+          meetings={meetings}
         />
       );
     }
