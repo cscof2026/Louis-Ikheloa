@@ -676,8 +676,7 @@ export function SettingsPage({
           {/* Logout Button */}
           <button
             onClick={() => {
-              setIsLoggedIn(false);
-              setCurrentPage('login');
+              try { window.dispatchEvent(new Event('appLogout')); } catch (e) {}
             }}
             className="w-full p-4 bg-red-50 text-red-600 rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
           >

@@ -28,6 +28,7 @@ interface OthersDashboardProps {
   setShowNotifications: (show: boolean) => void;
   setSelectedChat: (id: string | null) => void;
   setCurrentPage: (page: any) => void;
+  openChatForSupervisor: (supervisorName: string, role: string, supervisorId?: string) => void;
 }
 
 export const OthersDashboard: React.FC<OthersDashboardProps> = ({
@@ -37,7 +38,8 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
   notifications,
   setShowNotifications,
   setSelectedChat,
-  setCurrentPage
+  setCurrentPage,
+  openChatForSupervisor,
 }) => {
   const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
   const recentActivities = [
@@ -140,18 +142,15 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-purple-600 rounded-full flex items-center justify-center text-white">
-              DR
+              {studentData.supervisor.initials || 'DR'}
             </div>
             <div>
-              <div className="font-medium">Dr. Jane Smith</div>
-              <div className="text-sm text-gray-500">Research Coordinator</div>
+              <div className="font-medium">{studentData.supervisor.name || 'Assigned Supervisor'}</div>
+              <div className="text-sm text-gray-500">{studentData.supervisor.department || 'Research Coordinator'}</div>
             </div>
           </div>
           <button
-            onClick={() => {
-              setSelectedChat('2');
-              setCurrentPage('chat');
-            }}
+            onClick={() => openChatForSupervisor(studentData.supervisor.name, 'Research Coordinator', studentData.supervisor.id)}
             className="w-10 h-10 bg-purple-600 rounded-full flex items-center justify-center text-white"
           >
             <Send className="w-5 h-5" />

@@ -102,6 +102,7 @@ export const conversations: Message[] = [
 export const chatMessages: Message[] = [
   {
     id: '1',
+    chatId: '1',
     sender: 'Prof. John',
     role: 'supervisor',
     text: 'Good morning! Have you started working on Chapter 3?',
@@ -110,6 +111,7 @@ export const chatMessages: Message[] = [
   },
   {
     id: '2',
+    chatId: '1',
     sender: 'Tim',
     role: 'student',
     text: "Yes sir, I'm almost done. Just finalizing the methodology section.",
@@ -118,6 +120,7 @@ export const chatMessages: Message[] = [
   },
   {
     id: '3',
+    chatId: '1',
     sender: 'Prof. John',
     role: 'supervisor',
     text: "That's great. Make sure to include the data collection methods clearly.",
@@ -126,6 +129,7 @@ export const chatMessages: Message[] = [
   },
   {
     id: '4',
+    chatId: '1',
     sender: 'Tim',
     role: 'student',
     text: 'Noted sir. I will include that.',
@@ -134,6 +138,7 @@ export const chatMessages: Message[] = [
   },
   {
     id: '5',
+    chatId: '1',
     sender: 'Prof. John',
     role: 'supervisor',
     text: 'Please submit Chapter 3 by Friday',
@@ -142,6 +147,7 @@ export const chatMessages: Message[] = [
   },
   {
     id: '6',
+    chatId: '1',
     sender: 'Prof. John',
     role: 'supervisor',
     text: 'Also, prepare for a brief meeting next week to discuss Chapter 4.',

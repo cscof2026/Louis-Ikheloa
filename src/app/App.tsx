@@ -3,8 +3,9 @@ import { Home, FileText, MessageSquare, Settings, Calendar, Archive, Users, Vide
 import { LoginPage } from './components/auth/LoginPage';
 import { VerifyPage } from './components/auth/VerifyPage';
 import { VideoCallModal } from './components/VideoCallModal';
-import { registerUser, loginUser, verifyOtp, resendOtp, getUsers, getUserById, getStudents, getStudentById, assignSupervisor as assignSupervisorApi, getMeetingsApi, getDocumentsApi, createUser as createUserApi, updateUser as updateUserApi, deleteUser as deleteUserApi, reviewDocument as reviewDocumentApi, type RegisterPayload } from './services/api';
+import { registerUser, loginUser, verifyOtp, resendOtp, getUsers, getUserById, getStudents, getStudentById, assignSupervisor as assignSupervisorApi, getMeetingsApi, getDocumentsApi, createUser as createUserApi, updateUser as updateUserApi, deleteUser as deleteUserApi, reviewDocument as reviewDocumentApi, createMessage, getConversations, getMessagesByChat, type RegisterPayload } from './services/api';
 import { generateRoomId } from './services/video';
+// conversations and chat messages are loaded from backend per-user
 import type { UserRole, StudentType, Page, Message, Document, StudentWork, ArchivedStudent, ActiveStudent, SupervisorProfile, Meeting, ManagedUser } from './types';
 import { IOSIcon } from './components/IOSIcon';
 import { getLevelBadge } from './utils';
@@ -22,7 +23,7 @@ const emptyStudentData = {
   progress: 0,
   submissions: 0,
   pendingTasks: 0,
-  supervisor: { name: '', department: '', initials: '' },
+  supervisor: { id: '', name: '', department: '', initials: '' },
   project: { title: '', category: '', startDate: '', expectedCompletion: '' },
 };
 
@@ -45,7 +46,7 @@ export default function App() {
   const [broadcastLevel, setBroadcastLevel] = useState('all');
   const [broadcastType, setBroadcastType] = useState('all');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [loginType, setLoginType] = useState<'student' | 'supervisor' | 'others'>('student');
+  const [loginType, setLoginType] = useState<'student' | 'supervisor' | 'others' | 'admin'>('student');
   const [studentType, setStudentType] = useState<StudentType>('project');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -70,12 +71,55 @@ export default function App() {
   const [showVideoCall, setShowVideoCall] = useState(false);
   const [videoRoomId, setVideoRoomId] = useState('');
   const [pendingAuthUserId, setPendingAuthUserId] = useState('');
+  const [pendingRedirect, setPendingRedirect] = useState<string | null>(null);
   const [newDocGoogleLink, setNewDocGoogleLink] = useState('');
 
   const openVideoCall = () => {
     setVideoRoomId(generateRoomId());
     setShowVideoCall(true);
   };
+
+  const openChatForSupervisor = async (supervisorName: string, role: string, supervisorId?: string) => {
+    let name = supervisorName ?? '';
+    // If name missing but we have an id, try to resolve it from managedUsers or API
+    if (!name?.trim() && supervisorId) {
+      const local = managedUsers.find(u => u.id === supervisorId);
+      if (local) name = local.name;
+      else {
+        try {
+          const profile = await getUserById(supervisorId);
+          name = profile?.name ?? '';
+        } catch (e) {
+          console.warn('Could not resolve supervisor name', e);
+        }
+      }
+    }
+
+    // If still no name and no id, refuse to open chat
+    if (!name?.trim() && !supervisorId) return;
+
+    const existing = conversations.find(conv => conv.partnerId === supervisorId || (conv.sender === name && !supervisorId));
+    if (existing) {
+      setSelectedChat(existing.id);
+    } else {
+      const newChatId = `chat-${Date.now()}`;
+      setConversations(prev => [
+        ...prev,
+        {
+          id: newChatId,
+          sender: name || 'Conversation',
+          role,
+          text: '',
+          time: 'Now',
+          unread: 0,
+          partnerId: supervisorId,
+        },
+      ]);
+      setSelectedChat(newChatId);
+    }
+    setCurrentPage('chat');
+  };
+
   const [newDocGitRepo, setNewDocGitRepo] = useState('');
   const [showGitRepoInput, setShowGitRepoInput] = useState(false);
   const [reviewDocLink, setReviewDocLink] = useState('');
@@ -106,8 +150,8 @@ export default function App() {
   const [studentsWork, setStudentsWork] = useState<StudentWork[]>([]);
   const [studentData, setStudentData] = useState(emptyStudentData);
   const [supervisorData, setSupervisorData] = useState(emptySupervisorData);
-  const [conversations] = useState<Message[]>([]);
-  const [chatMessages] = useState<Message[]>([]);
+  const [conversations, setConversations] = useState<Message[]>([]);
+  const [chatMessages, setChatMessages] = useState<Message[]>([]);
   const [userMgmtFilter, setUserMgmtFilter] = useState<'all' | 'student' | 'supervisor' | 'admin'>('all');
   const [userMgmtSearch, setUserMgmtSearch] = useState('');
   const [showUserModal, setShowUserModal] = useState(false);
@@ -254,6 +298,7 @@ export default function App() {
             submissions: studentProfile.submissions ?? 0,
             pendingTasks: studentProfile.pendingTasks ?? 0,
             supervisor: {
+              id: studentProfile.supervisorId ?? '',
               name: studentProfile.supervisorName ?? '',
               department: studentProfile.department ?? '',
               initials: (studentProfile.supervisorName ?? '').split(' ').map((part: string) => part[0] ?? '').join('').slice(0, 2).toUpperCase() || 'ST',
@@ -272,6 +317,23 @@ export default function App() {
               department: profile.department ?? '',
             });
           }
+          // Load conversations for current user from backend
+          try {
+            const convs = await getConversations(pendingAuthUserId);
+            if (Array.isArray(convs)) {
+              setConversations(convs.map((c: any) => ({
+                id: c.chatId,
+                sender: c.partnerName ?? 'Conversation',
+                role: c.partnerRole ?? 'Participant',
+                text: c.lastText ?? '',
+                time: c.lastMessageTime ?? '',
+                unread: c.unreadCount ?? 0,
+                partnerId: c.partnerId,
+              })));
+            }
+          } catch (convErr) {
+            console.warn('Failed to load conversations', convErr);
+          }
         } catch (profileError) {
           console.warn('Unable to load profile details', profileError);
         }
@@ -285,6 +347,67 @@ export default function App() {
     if (!isLoggedIn) return;
     void loadAppData();
   }, [isLoggedIn, pendingAuthUserId]);
+
+  // Load messages whenever selectedChat changes
+  useEffect(() => {
+    let cancelled = false;
+    const loadMessages = async () => {
+      if (!selectedChat) return;
+      try {
+        const msgs = await getMessagesByChat(selectedChat);
+        if (!cancelled && Array.isArray(msgs)) {
+          setChatMessages(msgs.map((m: any) => ({
+            id: m.id,
+            chatId: m.chatId,
+            sender: m.senderName,
+            senderId: m.senderId,
+            recipientId: m.recipientId,
+            role: m.senderRole,
+            text: m.text,
+            time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+            isMine: m.senderId === pendingAuthUserId,
+          })));
+        }
+      } catch (err) {
+        console.warn('Failed to load messages for chat', err);
+      }
+    };
+    void loadMessages();
+    return () => { cancelled = true; };
+  }, [selectedChat, pendingAuthUserId]);
+
+  // Restore session from localStorage on initial load and detect deep links
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('auth');
+      const path = window.location.pathname || '/';
+      // If user opened /admin, remember that redirect
+      if (path === '/admin') {
+        // if not logged in yet, remember to redirect after login
+        setPendingRedirect('admin');
+        try { localStorage.setItem('postLoginRedirect', 'admin'); } catch (e) {}
+      }
+
+      if (raw) {
+        const parsed = JSON.parse(raw) as { userId?: string; role?: UserRole; page?: string };
+        if (parsed?.userId) {
+          setPendingAuthUserId(parsed.userId);
+          if (parsed.role) setUserRole(parsed.role);
+          setIsLoggedIn(true);
+          // if we have an explicit page saved, restore it
+          if (parsed.page) setCurrentPage(parsed.page as Page);
+          // if they opened /admin and are admin, go to dashboard
+          if (path === '/admin' && parsed.role === 'admin') {
+            setCurrentPage('dashboard');
+            try { localStorage.removeItem('postLoginRedirect'); } catch (e) {}
+            setPendingRedirect(null);
+          }
+        }
+      }
+    } catch (err) {
+      // ignore parse errors
+    }
+  }, []);
 
   useEffect(() => {
     setStudentsWork(activeStudents.map(student => {
@@ -394,6 +517,7 @@ export default function App() {
           setShowNotifications={setShowNotifications}
           setSelectedChat={setSelectedChat}
           setCurrentPage={setCurrentPage}
+          openChatForSupervisor={openChatForSupervisor}
         />
       );
     } else if (userRole === 'student') {
@@ -407,6 +531,7 @@ export default function App() {
           setCurrentPage={setCurrentPage}
           meetings={meetings}
           documents={documents}
+          openChatForSupervisor={openChatForSupervisor}
         />
       );
     } else {
@@ -705,15 +830,59 @@ export default function App() {
 
   const renderChat = () => {
     const activeSender = conversations.find(c => c.id === selectedChat);
-    const senderInitials = activeSender ? activeSender.sender.split(' ').map(n => n[0]).join('') : 'DR';
-    const senderName = activeSender?.sender ?? 'Prof. John';
-    const senderRole = activeSender?.role ?? 'Project Supervisor';
+    const senderInitials = activeSender ? activeSender.sender.split(' ').map(n => n[0]).join('') : (studentData.supervisor.initials || 'SV');
+    const senderName = activeSender?.sender || studentData.supervisor.name || 'Assigned Supervisor';
+    const senderRole = activeSender?.role || (studentType === 'others' ? 'Research Coordinator' : 'Project Supervisor');
 
     // Only use purple if user is a student with "others" type
     const isPurple = userRole === 'student' && studentType === 'others';
+    const activeMessages = selectedChat ? chatMessages.filter(msg => msg.chatId === selectedChat) : [];
 
-    const handleSendMessage = () => {
-      if (messageText.trim()) setMessageText('');
+    
+
+    const handleSendMessage = async () => {
+      if (!messageText.trim() || !selectedChat || !pendingAuthUserId) return;
+      const activeConversation = conversations.find(c => c.id === selectedChat);
+      const recipientId = activeConversation?.partnerId;
+      const recipientName = activeConversation?.sender || 'Recipient';
+      if (!recipientId) {
+        console.warn('No recipient id available for message send');
+        return;
+      }
+
+      const currentUserName = userRole === 'student'
+        ? (studentData.name || 'You')
+        : managedUsers.find(u => u.id === pendingAuthUserId)?.name ?? 'You';
+
+      const senderRoleLabel = userRole === 'student' ? 'student' : userRole === 'supervisor' ? 'supervisor' : 'admin';
+      const newMessage: Message = {
+        id: `msg-${Date.now()}`,
+        chatId: selectedChat,
+        sender: currentUserName,
+        senderId: pendingAuthUserId,
+        recipientId,
+        role: senderRoleLabel,
+        text: messageText.trim(),
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        isMine: true,
+      };
+
+      setChatMessages(prev => [...prev, newMessage]);
+      setMessageText('');
+
+      try {
+        await createMessage({
+          chatId: selectedChat,
+          senderId: pendingAuthUserId,
+          recipientId,
+          senderName: currentUserName,
+          recipientName,
+          senderRole: senderRoleLabel,
+          text: newMessage.text,
+        });
+      } catch (sendError) {
+        console.error('Could not send message', sendError);
+      }
     };
 
     return (
@@ -745,7 +914,7 @@ export default function App() {
 
         {/* Chat Messages */}
         <div className="flex-1 overflow-y-auto p-4 bg-gray-50 space-y-3">
-          {chatMessages.map((msg) => (
+          {activeMessages.map((msg) => (
             <div key={msg.id} className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[80%] ${msg.isMine ? (isPurple ? 'bg-purple-600' : 'bg-blue-600') + ' text-white' : 'bg-white text-gray-900'} rounded-2xl p-3 shadow-sm`}>
                 <div className="text-sm">{msg.text}</div>
@@ -988,7 +1157,7 @@ export default function App() {
       return;
     }
 
-    const role: UserRole = loginType === 'others' ? 'student' : loginType;
+    const role: UserRole = loginType === 'others' ? 'student' : loginType as UserRole;
 
     try {
       const response = await loginUser({
@@ -1074,11 +1243,28 @@ export default function App() {
 
   const handleLogout = () => {
     setIsLoggedIn(false);
+    try { localStorage.removeItem('auth'); } catch (e) {}
     setCurrentPage('login');
     setEmail('');
     setPassword('');
     setStudentId('');
   };
+
+  // Listen for logout events from child components
+  useEffect(() => {
+    const onLogout = () => {
+      handleLogout();
+      // clear other transient state
+      setPendingAuthUserId('');
+      setUserRole('student');
+      setStudentType('project');
+      setPendingRedirect(null);
+      setSelectedChat(null);
+      setNotifications([]);
+    };
+    window.addEventListener('appLogout', onLogout);
+    return () => window.removeEventListener('appLogout', onLogout);
+  }, []);
 
   const renderLogin = () => {
     return (
@@ -2883,10 +3069,7 @@ export default function App() {
           <h3 className="font-semibold mb-3">Quick Actions</h3>
           <div className="grid grid-cols-2 gap-3">
             <button
-              onClick={() => {
-                setSelectedChat('1');
-                setCurrentPage('chat');
-              }}
+              onClick={() => openChatForSupervisor(studentData.supervisor.name, studentType === 'others' ? 'Research Coordinator' : 'Project Supervisor', studentData.supervisor.id)}
               className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-blue-600"
             >
               <MessageSquare className="w-5 h-5" />
@@ -3756,8 +3939,7 @@ export default function App() {
           {/* Logout Button */}
           <button
             onClick={() => {
-              setIsLoggedIn(false);
-              setCurrentPage('login');
+              handleLogout();
             }}
             className="w-full p-4 bg-red-50 text-red-600 rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
           >
@@ -4183,6 +4365,17 @@ export default function App() {
         setEmail('');
         setPassword('');
         setStudentId('');
+        // persist session
+        try { localStorage.setItem('auth', JSON.stringify({ userId: pendingAuthUserId, role, page: 'dashboard' })); } catch (e) {}
+        // handle post-login deep link
+        try {
+          const post = localStorage.getItem('postLoginRedirect');
+          if (post === 'admin' && role === 'admin') {
+            setCurrentPage('dashboard');
+            localStorage.removeItem('postLoginRedirect');
+            setPendingRedirect(null);
+          }
+        } catch (e) {}
       } else {
         setUserRole(pendingLoginRole);
         if (loginType === 'others') {
@@ -4204,6 +4397,17 @@ export default function App() {
         setNotifications(ns => [loginNotif, ...ns]);
         setEmail('');
         setPassword('');
+          // persist session
+          try { localStorage.setItem('auth', JSON.stringify({ userId: pendingAuthUserId, role: pendingLoginRole, page: 'dashboard' })); } catch (e) {}
+          // handle post-login deep link
+          try {
+            const post = localStorage.getItem('postLoginRedirect');
+            if (post === 'admin' && pendingLoginRole === 'admin') {
+              setCurrentPage('dashboard');
+              localStorage.removeItem('postLoginRedirect');
+              setPendingRedirect(null);
+            }
+          } catch (e) {}
       }
     } catch (error: any) {
       setVerifyError(error?.message ?? 'Incorrect code. Please try again.');

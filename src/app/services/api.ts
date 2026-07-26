@@ -139,3 +139,26 @@ export const reviewDocument = (id: string, payload: { status: string; feedback?:
     method: 'PUT',
     body: JSON.stringify(payload),
   });
+
+export interface CreateMessagePayload {
+  chatId?: string;
+  senderId: string;
+  recipientId: string;
+  senderName: string;
+  recipientName: string;
+  senderRole: string;
+  text: string;
+}
+
+export const createMessage = (payload: CreateMessagePayload) =>
+  request<any>('/api/messages', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const getConversations = (userId: string) =>
+  request<any[]>(`/api/messages?userId=${encodeURIComponent(userId)}`);
+
+export const getMessagesByChat = (chatId: string) =>
+  request<any[]>(`/api/messages/chat?chatId=${encodeURIComponent(chatId)}`);
+

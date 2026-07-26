@@ -6,6 +6,10 @@ export type Page = 'dashboard' | 'project' | 'messages' | 'archive' | 'settings'
 
 export interface Message {
   id: string;
+  chatId?: string;
+  senderId?: string;
+  recipientId?: string;
+  partnerId?: string;
   sender: string;
   role: string;
   text: string;

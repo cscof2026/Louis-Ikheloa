@@ -12,6 +12,7 @@ interface StudentDashboardProps {
   setCurrentPage: (page: any) => void;
   meetings: Meeting[];
   documents: Document[];
+  openChatForSupervisor: (supervisorName: string, role: string, supervisorId?: string) => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
@@ -23,6 +24,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   setCurrentPage,
   meetings,
   documents,
+  openChatForSupervisor,
 }) => {
   const studentDocuments = documents.filter(document => document.studentId === studentData.studentId);
   const pendingDocuments = studentDocuments.filter(document => document.status === 'Pending');
@@ -108,33 +110,38 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       {/* Supervisor */}
       <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
         <h2 className="font-semibold mb-3">Project Supervisor</h2>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-blue-600 rounded-full flex items-center justify-center text-white">
-              {studentData.supervisor.initials}
+        {studentData?.supervisor && studentData.supervisor.name ? (
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-blue-600 rounded-full flex items-center justify-center text-white">
+                {studentData.supervisor.initials}
+              </div>
+              <div>
+                <div className="font-medium">{studentData.supervisor.name}</div>
+                <div className="text-sm text-gray-500">{studentData.supervisor.department}</div>
+              </div>
             </div>
-            <div>
-              <div className="font-medium">{studentData.supervisor.name}</div>
-              <div className="text-sm text-gray-500">{studentData.supervisor.department}</div>
-            </div>
+            <button
+              onClick={() => openChatForSupervisor(studentData.supervisor.name, 'Project Supervisor', studentData.supervisor.id)}
+              className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center text-white"
+            >
+              <Send className="w-5 h-5" />
+            </button>
           </div>
-          <button
-            onClick={() => {
-              setSelectedChat('1');
-              setCurrentPage('chat');
-            }}
-            className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center text-white"
-          >
-            <Send className="w-5 h-5" />
-          </button>
-        </div>
+        ) : (
+          <div className="text-sm text-gray-600">
+            Project Supervisor has not been assigned. Please contact the department project supervisor admin.
+          </div>
+        )}
       </div>
 
       {/* Upcoming Deadlines */}
       <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
         <div className="flex justify-between items-center mb-3">
           <h2 className="font-semibold">Upcoming Deadlines</h2>
-          <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">2 Urgent</span>
+          {pendingDocuments.length > 0 && (
+            <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full">{pendingDocuments.length} Urgent</span>
+          )}
         </div>
         <div className="space-y-3">
           {pendingDocuments.length > 0 ? pendingDocuments.slice(0, 2).map(document => (

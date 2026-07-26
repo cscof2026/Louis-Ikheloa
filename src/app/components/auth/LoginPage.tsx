@@ -3,8 +3,8 @@ import { FileText, User, Lock, Mail, Archive } from 'lucide-react';
 import type { StudentType } from '../../types';
 
 interface LoginPageProps {
-  loginType: 'student' | 'supervisor' | 'others';
-  setLoginType: (type: 'student' | 'supervisor' | 'others') => void;
+  loginType: 'student' | 'supervisor' | 'others' | 'admin';
+  setLoginType: (type: 'student' | 'supervisor' | 'others' | 'admin') => void;
   studentType: StudentType;
   setStudentType: (type: StudentType) => void;
   email: string;
@@ -33,10 +33,11 @@ export function LoginPage({
   onLogin,
   onRegisterClick
 }: LoginPageProps) {
-  const tabs: { value: 'student' | 'supervisor' | 'others'; label: string }[] = [
+  const tabs: { value: 'student' | 'supervisor' | 'others' | 'admin'; label: string }[] = [
     { value: 'student', label: 'Student' },
     { value: 'others', label: 'Others' },
     { value: 'supervisor', label: 'Supervisor' },
+    { value: 'admin', label: 'Admin' },
   ];
 
   return (
@@ -203,8 +204,53 @@ export function LoginPage({
               </>
             )}
 
+            {loginType === 'admin' && (
+              <>
+                <div className="mb-4">
+                  <label className="text-sm text-gray-600 mb-2 block">Admin Email</label>
+                  <div className="relative">
+                    <Mail className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="admin@uniben.edu"
+                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-slate-700"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="mb-6">
+                  <label className="text-sm text-gray-600 mb-2 block">Password</label>
+                  <div className="relative">
+                    <Lock className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-slate-700"
+                      required
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
             {loginError && (
               <p className="text-sm text-red-500 mb-3 text-center">{loginError}</p>
+            )}
+
+            {(loginType === 'supervisor' || loginType === 'others' || loginType === 'admin') && (
+              <div className="mb-6">
+                <p className="text-xs text-gray-500">
+                  {loginType === 'admin'
+                    ? 'Admins sign in with your staff email and password.'
+                    : loginType === 'supervisor'
+                      ? 'Supervisors sign in with your department email and password.'
+                      : 'Enter the email and password associated with your account.'}
+                </p>
+              </div>
             )}
 
             <div className="flex items-center justify-between mb-6">
@@ -222,7 +268,9 @@ export function LoginPage({
               className={`w-full text-white py-3 rounded-lg transition-colors ${
                 loginType === 'others'
                   ? 'bg-purple-500 hover:bg-purple-600'
-                  : 'bg-blue-600 hover:bg-blue-700'
+                  : loginType === 'admin'
+                    ? 'bg-slate-700 hover:bg-slate-800'
+                    : 'bg-blue-600 hover:bg-blue-700'
               }`}
             >
               Sign In
