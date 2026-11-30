@@ -1,11 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Home, FileText, MessageSquare, Settings, Calendar, Archive, Users, Video, Bell, Search, Send, Upload, Check, X, Download, Eye, MoreVertical, ChevronRight, Paperclip, Lock, Mail, User, LogOut, Clock } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage';
+import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
+import { Preloader } from './components/Preloader';
 import { VerifyPage } from './components/auth/VerifyPage';
 import { VideoCallModal } from './components/VideoCallModal';
-import { registerUser, loginUser, verifyOtp, resendOtp, getUsers, getUserById, getStudents, getStudentById, assignSupervisor as assignSupervisorApi, getMeetingsApi, getDocumentsApi, createUser as createUserApi, updateUser as updateUserApi, deleteUser as deleteUserApi, reviewDocument as reviewDocumentApi, createMessage, getConversations, getMessagesByChat, type RegisterPayload } from './services/api';
+import { IncomingCallModal } from './components/IncomingCallModal';
+import { getSocket, registerUserSocket } from './services/socket';
+import { registerUser, loginUser, verifyOtp, resendOtp, requestPasswordReset, resetPassword, getUsers, getUserById, getStudents, getStudentById, assignSupervisor as assignSupervisorApi, getMeetingsApi, getDocumentsApi, createDocument, createUser as createUserApi, updateUser as updateUserApi, deleteUser as deleteUserApi, reviewDocument as reviewDocumentApi, createMessage, getConversations, getMessagesByChat, markMessagesReadApi, type RegisterPayload } from './services/api';
 import { generateRoomId } from './services/video';
-// conversations and chat messages are loaded from backend per-user
+import { conversations as initialConversations, chatMessages as initialChatMessages } from './mockData';
+// conversations and chat messages are loaded from backend per-user, with initial fallback
 import type { UserRole, StudentType, Page, Message, Document, StudentWork, ArchivedStudent, ActiveStudent, SupervisorProfile, Meeting, ManagedUser } from './types';
 import { IOSIcon } from './components/IOSIcon';
 import { getLevelBadge } from './utils';
@@ -46,6 +52,15 @@ export default function App() {
   const [broadcastLevel, setBroadcastLevel] = useState('all');
   const [broadcastType, setBroadcastType] = useState('all');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const initialResetToken = new URLSearchParams(window.location.search).get('resetToken') ?? '';
+  const [authScreen, setAuthScreen] = useState<'login' | 'forgot' | 'reset'>(initialResetToken ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(initialResetToken);
+  const [isLoading, setIsLoading] = useState(false);
+  const loadingRequestCount = useRef(0);
+  const loadingVisible = useRef(false);
+  const loadingStartedAt = useRef(0);
+  const loadingShowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadingHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loginType, setLoginType] = useState<'student' | 'supervisor' | 'others' | 'admin'>('student');
   const [studentType, setStudentType] = useState<StudentType>('project');
   const [email, setEmail] = useState('');
@@ -73,32 +88,143 @@ export default function App() {
   const [pendingAuthUserId, setPendingAuthUserId] = useState('');
   const [pendingRedirect, setPendingRedirect] = useState<string | null>(null);
   const [newDocGoogleLink, setNewDocGoogleLink] = useState('');
+  const [videoCallParticipant, setVideoCallParticipant] = useState<string>('');
+  const [incomingCall, setIncomingCall] = useState<{
+    roomId: string;
+    callerId: string;
+    callerName: string;
+    callerRole?: string;
+    type: 'supervisor-call' | 'student-join-request';
+  } | null>(null);
 
-  const openVideoCall = () => {
-    setVideoRoomId(generateRoomId());
+  const openVideoCall = (customRoomId?: string, participantName?: string) => {
+    const roomId = customRoomId || generateRoomId();
+    setVideoRoomId(roomId);
+    setVideoCallParticipant(participantName || '');
     setShowVideoCall(true);
   };
 
-  const openChatForSupervisor = async (supervisorName: string, role: string, supervisorId?: string) => {
-    let name = supervisorName ?? '';
-    // If name missing but we have an id, try to resolve it from managedUsers or API
-    if (!name?.trim() && supervisorId) {
-      const local = managedUsers.find(u => u.id === supervisorId);
+  const handleJoinVirtualMeeting = (meeting: Meeting) => {
+    const roomId = meeting.meetLink || `room-${meeting.id}`;
+    const targetUserId = meeting.studentId;
+    const supervisorName = supervisorData.name || managedUsers.find(u => u.id === pendingAuthUserId)?.name || 'Project Supervisor';
+    const studentName = studentData.name || managedUsers.find(u => u.id === pendingAuthUserId)?.name || 'Student';
+
+    if (userRole === 'supervisor' && targetUserId) {
+      const socket = getSocket();
+      socket.emit('supervisor-start-meeting', {
+        roomId,
+        supervisorId: pendingAuthUserId,
+        supervisorName,
+        studentIds: [targetUserId],
+      });
+      void addNotification({
+        userId: targetUserId,
+        title: '📹 Live Video Call Started',
+        body: `${supervisorName} started the live meeting: "${meeting.title}". Tap to join now!`,
+        type: 'call',
+      });
+    } else if (userRole === 'student') {
+      const supId = studentData.supervisor?.id || meeting.supervisorId;
+      if (supId) {
+        const socket = getSocket();
+        socket.emit('request-to-join', {
+          roomId,
+          studentId: pendingAuthUserId,
+          studentName,
+          supervisorId: supId,
+        });
+        void addNotification({
+          userId: supId,
+          title: '📹 Student Video Call Request',
+          body: `${studentName} joined the meeting: "${meeting.title}" and is waiting for you.`,
+          type: 'call',
+        });
+      }
+    }
+
+    openVideoCall(roomId, meeting.with || meeting.title);
+  };
+
+  const handleStartDirectCall = (targetName?: string, targetId?: string) => {
+    const roomId = generateRoomId();
+    const supervisorName = supervisorData.name || managedUsers.find(u => u.id === pendingAuthUserId)?.name || 'Project Supervisor';
+    const studentName = studentData.name || managedUsers.find(u => u.id === pendingAuthUserId)?.name || 'Student';
+    const callerName = userRole === 'supervisor' ? supervisorName : studentName;
+
+    if (userRole === 'supervisor') {
+      const student = activeStudents.find(s => (targetId && s.id === targetId) || (targetName && s.name.toLowerCase() === targetName.toLowerCase()));
+      const studentId = student?.id || targetId;
+      if (studentId) {
+        const socket = getSocket();
+        socket.emit('supervisor-start-meeting', {
+          roomId,
+          supervisorId: pendingAuthUserId,
+          supervisorName,
+          studentIds: [studentId],
+        });
+        void addNotification({
+          userId: studentId,
+          title: '📹 Incoming Video Call',
+          body: `${supervisorName} is calling you for a live video session. Tap to answer!`,
+          type: 'call',
+        });
+      }
+    } else if (userRole === 'student') {
+      const supId = studentData.supervisor?.id || targetId;
+      if (supId) {
+        const socket = getSocket();
+        socket.emit('request-to-join', {
+          roomId,
+          studentId: pendingAuthUserId,
+          studentName,
+          supervisorId: supId,
+        });
+        void addNotification({
+          userId: supId,
+          title: '📹 Student Video Call Request',
+          body: `${studentName} is requesting a live video call. Tap to accept!`,
+          type: 'call',
+        });
+      }
+    }
+
+    openVideoCall(roomId, targetName || 'Live Video Session');
+  };
+
+  const hasProjectTopic = (student: { projectTitle?: string; topic1?: string; projectStatus?: string }) => {
+    const title = student.projectTitle?.trim();
+    const hasValidTitle = Boolean(
+      title &&
+      title !== 'Project Topic Not Set' &&
+      title !== 'Seminar Topic Not Set' &&
+      title !== 'Project Title Not Set' &&
+      title !== 'Project Work' &&
+      title !== 'Seminar Project'
+    );
+    const hasSubmittedTopics = Boolean(student.topic1?.trim() || student.projectStatus === 'topics_submitted' || student.projectStatus === 'approved');
+    return hasValidTitle || hasSubmittedTopics;
+  };
+
+  const openChatWithUser = async (userName: string, role: string, partnerId?: string) => {
+    let name = userName ?? '';
+    // If name missing but we have an id, try to resolve it from managedUsers, activeStudents, or API
+    if (!name?.trim() && partnerId) {
+      const local = managedUsers.find(u => u.id === partnerId) || activeStudents.find(s => s.id === partnerId);
       if (local) name = local.name;
       else {
         try {
-          const profile = await getUserById(supervisorId);
+          const profile = await getUserById(partnerId);
           name = profile?.name ?? '';
         } catch (e) {
-          console.warn('Could not resolve supervisor name', e);
+          console.warn('Could not resolve user name', e);
         }
       }
     }
 
-    // If still no name and no id, refuse to open chat
-    if (!name?.trim() && !supervisorId) return;
+    if (!name?.trim() && !partnerId) return;
 
-    const existing = conversations.find(conv => conv.partnerId === supervisorId || (conv.sender === name && !supervisorId));
+    const existing = conversations.find(conv => (partnerId && conv.partnerId === partnerId) || (name && conv.sender.toLowerCase() === name.toLowerCase()));
     if (existing) {
       setSelectedChat(existing.id);
     } else {
@@ -112,13 +238,15 @@ export default function App() {
           text: '',
           time: 'Now',
           unread: 0,
-          partnerId: supervisorId,
+          partnerId,
         },
       ]);
       setSelectedChat(newChatId);
     }
     setCurrentPage('chat');
   };
+
+  const openChatForSupervisor = openChatWithUser;
 
   const [newDocGitRepo, setNewDocGitRepo] = useState('');
   const [showGitRepoInput, setShowGitRepoInput] = useState(false);
@@ -150,8 +278,9 @@ export default function App() {
   const [studentsWork, setStudentsWork] = useState<StudentWork[]>([]);
   const [studentData, setStudentData] = useState(emptyStudentData);
   const [supervisorData, setSupervisorData] = useState(emptySupervisorData);
-  const [conversations, setConversations] = useState<Message[]>([]);
-  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [conversations, setConversations] = useState<Message[]>(initialConversations);
+  const [chatMessages, setChatMessages] = useState<Message[]>(initialChatMessages);
+  const [conversationSearch, setConversationSearch] = useState('');
   const [userMgmtFilter, setUserMgmtFilter] = useState<'all' | 'student' | 'supervisor' | 'admin'>('all');
   const [userMgmtSearch, setUserMgmtSearch] = useState('');
   const [showUserModal, setShowUserModal] = useState(false);
@@ -171,6 +300,50 @@ export default function App() {
     }
     localStorage.setItem('darkMode', String(darkMode));
   }, [darkMode]);
+
+  useEffect(() => {
+    const start = () => {
+      loadingRequestCount.current += 1;
+      if (loadingRequestCount.current !== 1) return;
+
+      if (loadingHideTimer.current) clearTimeout(loadingHideTimer.current);
+      if (!loadingVisible.current && !loadingShowTimer.current) {
+        loadingShowTimer.current = setTimeout(() => {
+          loadingShowTimer.current = null;
+          if (loadingRequestCount.current > 0) {
+            loadingVisible.current = true;
+            loadingStartedAt.current = Date.now();
+            setIsLoading(true);
+          }
+        }, 180);
+      }
+    };
+    const end = () => {
+      loadingRequestCount.current = Math.max(0, loadingRequestCount.current - 1);
+      if (loadingRequestCount.current !== 0) return;
+
+      if (loadingShowTimer.current) {
+        clearTimeout(loadingShowTimer.current);
+        loadingShowTimer.current = null;
+      }
+      if (!loadingVisible.current) return;
+
+      const remainingDisplayTime = Math.max(0, 350 - (Date.now() - loadingStartedAt.current));
+      loadingHideTimer.current = setTimeout(() => {
+        loadingHideTimer.current = null;
+        loadingVisible.current = false;
+        setIsLoading(false);
+      }, remainingDisplayTime);
+    };
+    window.addEventListener('apiRequestStart', start);
+    window.addEventListener('apiRequestEnd', end);
+    return () => {
+      if (loadingShowTimer.current) clearTimeout(loadingShowTimer.current);
+      if (loadingHideTimer.current) clearTimeout(loadingHideTimer.current);
+      window.removeEventListener('apiRequestStart', start);
+      window.removeEventListener('apiRequestEnd', end);
+    };
+  }, []);
 
   const loadAppData = async () => {
     try {
@@ -219,6 +392,11 @@ export default function App() {
           supervisorId: student.supervisorId ?? undefined,
           level: student.level ?? '',
           status: (student.status === 'inactive' ? 'Inactive' : 'Active') as ActiveStudent['status'],
+          projectTitle: student.projectTitle || '',
+          projectStatus: student.projectStatus || '',
+          topic1: student.topic1 || '',
+          topic2: student.topic2 || '',
+          topic3: student.topic3 || '',
         }));
         setActiveStudents(mappedStudents);
         setArchivedStudents(mappedStudents.map(student => ({
@@ -227,7 +405,7 @@ export default function App() {
           studentId: student.studentId,
           phone: student.phone,
           email: student.email,
-          projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
+          projectTitle: student.projectTitle || (student.type === 'seminar' ? 'Seminar Topic Not Set' : 'Project Topic Not Set'),
           year: '2025',
           grade: 'A',
           supervisor: student.supervisor ?? 'Unassigned',
@@ -235,17 +413,20 @@ export default function App() {
           level: student.level,
           githubRepo: undefined,
         })));
-        setStudentsWork(mappedStudents.map(student => ({
-          id: student.id,
-          name: student.name,
-          studentId: student.studentId,
-          type: student.type,
-          level: student.level,
-          projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
-          progress: 60,
-          submissions: [],
-          lastActivity: 'Recently updated',
-        })));
+        setStudentsWork(mappedStudents.map(student => {
+          const hasTopic = hasProjectTopic(student);
+          return {
+            id: student.id,
+            name: student.name,
+            studentId: student.studentId,
+            type: student.type,
+            level: student.level,
+            projectTitle: student.projectTitle || (student.type === 'seminar' ? 'Seminar Topic Not Set' : 'Project Topic Not Set'),
+            progress: hasTopic ? 10 : 0,
+            submissions: [],
+            lastActivity: hasTopic ? 'Topic Submitted' : 'No submissions yet',
+          };
+        }));
       }
 
       if (meetingsResult.status === 'fulfilled') {
@@ -320,16 +501,35 @@ export default function App() {
           // Load conversations for current user from backend
           try {
             const convs = await getConversations(pendingAuthUserId);
-            if (Array.isArray(convs)) {
+            if (Array.isArray(convs) && convs.length > 0) {
               setConversations(convs.map((c: any) => ({
                 id: c.chatId,
                 sender: c.partnerName ?? 'Conversation',
                 role: c.partnerRole ?? 'Participant',
                 text: c.lastText ?? '',
-                time: c.lastMessageTime ?? '',
+                time: c.lastMessageTime ? new Date(c.lastMessageTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
                 unread: c.unreadCount ?? 0,
                 partnerId: c.partnerId,
               })));
+            } else if (studentProfile.supervisorName) {
+              // Ensure supervisor conversation is available for quick chat
+              const supName = studentProfile.supervisorName;
+              setConversations(prev => {
+                const alreadyExists = prev.some(c => c.partnerId === studentProfile.supervisorId || c.sender.toLowerCase() === supName.toLowerCase());
+                if (alreadyExists) return prev;
+                return [
+                  {
+                    id: '1',
+                    sender: supName,
+                    role: studentProfile.type === 'seminar' ? 'Seminar Coordinator' : 'Project Supervisor',
+                    text: 'Welcome! Feel free to send a message regarding your project.',
+                    time: 'Just now',
+                    unread: 0,
+                    partnerId: studentProfile.supervisorId || undefined,
+                  },
+                  ...initialConversations.filter(c => c.id !== '1'),
+                ];
+              });
             }
           } catch (convErr) {
             console.warn('Failed to load conversations', convErr);
@@ -348,6 +548,15 @@ export default function App() {
     void loadAppData();
   }, [isLoggedIn, pendingAuthUserId]);
 
+  // Mark chat as read when opening selectedChat
+  useEffect(() => {
+    if (!selectedChat || !pendingAuthUserId) return;
+    setConversations(prev => prev.map(c => c.id === selectedChat ? { ...c, unread: 0 } : c));
+    void markMessagesReadApi(selectedChat, pendingAuthUserId).catch(err => {
+      console.warn('Could not mark chat as read', err);
+    });
+  }, [selectedChat, pendingAuthUserId]);
+
   // Load messages whenever selectedChat changes
   useEffect(() => {
     let cancelled = false;
@@ -355,7 +564,7 @@ export default function App() {
       if (!selectedChat) return;
       try {
         const msgs = await getMessagesByChat(selectedChat);
-        if (!cancelled && Array.isArray(msgs)) {
+        if (!cancelled && Array.isArray(msgs) && msgs.length > 0) {
           setChatMessages(msgs.map((m: any) => ({
             id: m.id,
             chatId: m.chatId,
@@ -367,6 +576,12 @@ export default function App() {
             time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
             isMine: m.senderId === pendingAuthUserId,
           })));
+        } else if (!cancelled && (!Array.isArray(msgs) || msgs.length === 0)) {
+          // If no messages on backend for this chat, use initial mock messages if available
+          const mockMsgs = initialChatMessages.filter(m => m.chatId === selectedChat);
+          if (mockMsgs.length > 0) {
+            setChatMessages(mockMsgs);
+          }
         }
       } catch (err) {
         console.warn('Failed to load messages for chat', err);
@@ -375,6 +590,173 @@ export default function App() {
     void loadMessages();
     return () => { cancelled = true; };
   }, [selectedChat, pendingAuthUserId]);
+
+  // Real-time polling for conversations and active chat messages
+  useEffect(() => {
+    if (!isLoggedIn || !pendingAuthUserId) return;
+
+    const pollInterval = setInterval(async () => {
+      // 1. Refresh conversations
+      try {
+        const convs = await getConversations(pendingAuthUserId);
+        if (Array.isArray(convs) && convs.length > 0) {
+          setConversations(convs.map((c: any) => ({
+            id: c.chatId,
+            sender: c.partnerName ?? 'Conversation',
+            role: c.partnerRole ?? 'Participant',
+            text: c.lastText ?? '',
+            time: c.lastMessageTime ? new Date(c.lastMessageTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+            unread: selectedChat === c.chatId ? 0 : (c.unreadCount ?? 0),
+            partnerId: c.partnerId,
+          })));
+        }
+      } catch (convErr) {
+        // silent
+      }
+
+      // 2. Refresh active chat messages if a chat is open
+      if (selectedChat) {
+        try {
+          const msgs = await getMessagesByChat(selectedChat);
+          if (Array.isArray(msgs) && msgs.length > 0) {
+            setChatMessages(msgs.map((m: any) => ({
+              id: m.id,
+              chatId: m.chatId,
+              sender: m.senderName,
+              senderId: m.senderId,
+              recipientId: m.recipientId,
+              role: m.senderRole,
+              text: m.text,
+              time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+              isMine: m.senderId === pendingAuthUserId,
+            })));
+            // Mark any incoming messages in the open chat as read
+            void markMessagesReadApi(selectedChat, pendingAuthUserId).catch(() => {});
+          }
+        } catch (msgErr) {
+          // silent
+        }
+      }
+    }, 3000);
+
+    return () => clearInterval(pollInterval);
+  }, [isLoggedIn, pendingAuthUserId, selectedChat]);
+
+  const handleUploadDocument = async (docData: { title: string; filename: string; googleDocLink?: string; githubRepo?: string }) => {
+    const studentId = pendingAuthUserId || studentData.studentId;
+    try {
+      const res = await createDocument({
+        title: docData.title,
+        filename: docData.filename,
+        studentId,
+        googleDocLink: docData.googleDocLink,
+        githubRepo: docData.githubRepo,
+      });
+
+      const newDoc: Document = {
+        id: res?.id || `doc-${Date.now()}`,
+        title: docData.title,
+        filename: docData.filename,
+        date: new Date().toISOString().slice(0, 10),
+        status: 'Pending',
+        studentId,
+        studentName: studentData.name,
+        googleDocLink: docData.googleDocLink,
+        githubRepo: docData.githubRepo,
+      };
+
+      setDocuments(prev => [newDoc, ...prev]);
+      setStudentData(prev => ({
+        ...prev,
+        submissions: prev.submissions + 1,
+        pendingTasks: prev.pendingTasks + 1,
+      }));
+
+      const newNotif = {
+        id: String(Date.now()),
+        title: 'Document Uploaded',
+        body: `${docData.title} was submitted for supervisor review.`,
+        time: 'Just now',
+        read: false,
+      };
+      setNotifications(prev => [newNotif, ...prev]);
+    } catch (err: any) {
+      console.error('Failed to upload document', err);
+      throw err;
+    }
+  };
+
+  // Global socket listener for incoming video calls & meeting notifications
+  useEffect(() => {
+    if (!isLoggedIn || !pendingAuthUserId) return;
+    registerUserSocket(pendingAuthUserId);
+    const socket = getSocket();
+
+    const handleIncomingSupervisorCall = (payload: { roomId: string; supervisorId: string; supervisorName: string }) => {
+      console.log('Incoming supervisor call received:', payload);
+      setIncomingCall({
+        roomId: payload.roomId,
+        callerId: payload.supervisorId,
+        callerName: payload.supervisorName || 'Project Supervisor',
+        callerRole: 'Project Supervisor Video Call',
+        type: 'supervisor-call',
+      });
+      const notifId = `call-notif-${Date.now()}`;
+      setNotifications(prev => [
+        {
+          id: notifId,
+          title: 'Incoming Video Call',
+          body: `${payload.supervisorName || 'Supervisor'} started a live video meeting.`,
+          time: 'Just now',
+          read: false,
+        },
+        ...prev,
+      ]);
+    };
+
+    const handleIncomingJoinRequest = (payload: { roomId: string; studentId: string; studentName: string }) => {
+      console.log('Incoming student join request received:', payload);
+      setIncomingCall({
+        roomId: payload.roomId,
+        callerId: payload.studentId,
+        callerName: payload.studentName || 'Student',
+        callerRole: 'Student Video Call Request',
+        type: 'student-join-request',
+      });
+      const notifId = `call-notif-${Date.now()}`;
+      setNotifications(prev => [
+        {
+          id: notifId,
+          title: 'Student Video Call Request',
+          body: `${payload.studentName || 'A student'} is requesting to start a video session.`,
+          time: 'Just now',
+          read: false,
+        },
+        ...prev,
+      ]);
+    };
+
+    const handleSupervisorCallAccepted = (payload: { roomId: string; studentId: string }) => {
+      console.log('Supervisor call was accepted by student:', payload);
+    };
+
+    const handleJoinAccepted = (payload: { roomId: string }) => {
+      console.log('Join request was accepted by supervisor:', payload);
+      openVideoCall(payload.roomId);
+    };
+
+    socket.on('incoming-supervisor-call', handleIncomingSupervisorCall);
+    socket.on('incoming-join-request', handleIncomingJoinRequest);
+    socket.on('supervisor-call-accepted', handleSupervisorCallAccepted);
+    socket.on('join-accepted', handleJoinAccepted);
+
+    return () => {
+      socket.off('incoming-supervisor-call', handleIncomingSupervisorCall);
+      socket.off('incoming-join-request', handleIncomingJoinRequest);
+      socket.off('supervisor-call-accepted', handleSupervisorCallAccepted);
+      socket.off('join-accepted', handleJoinAccepted);
+    };
+  }, [isLoggedIn, pendingAuthUserId]);
 
   // Restore session from localStorage on initial load and detect deep links
   useEffect(() => {
@@ -392,7 +774,7 @@ export default function App() {
         const parsed = JSON.parse(raw) as { userId?: string; role?: UserRole; page?: string };
         if (parsed?.userId) {
           setPendingAuthUserId(parsed.userId);
-          if (parsed.role) setUserRole(parsed.role);
+          if (parsed.role) setUserRole(parsed.role === 'other' ? 'student' : parsed.role);
           setIsLoggedIn(true);
           // if we have an explicit page saved, restore it
           if (parsed.page) setCurrentPage(parsed.page as Page);
@@ -415,7 +797,27 @@ export default function App() {
       const approvedDocs = studentDocs.filter(doc => doc.status === 'Approved').length;
       const pendingDocs = studentDocs.filter(doc => doc.status === 'Pending').length;
       const needsRevisionDocs = studentDocs.filter(doc => doc.status === 'Needs Revision').length;
-      const progress = Math.min(100, 30 + approvedDocs * 20 + (studentDocs.length > 0 ? 10 : 0) + (pendingDocs > 0 ? 5 : 0));
+      
+      const hasTopic = hasProjectTopic(student);
+      const baseTopicProgress = hasTopic ? 10 : 0;
+
+      let progress = 0;
+      if (studentDocs.length === 0) {
+        // 0 submissions: 0% if no project topic yet, or 10% if there is project topic
+        progress = baseTopicProgress;
+      } else if (approvedDocs === 0) {
+        // Has submissions but supervisor has not approved/reviewed any yet
+        progress = baseTopicProgress + (pendingDocs > 0 ? 5 : 0);
+      } else {
+        // Has approved submissions
+        progress = Math.min(100, baseTopicProgress + approvedDocs * 18 + (pendingDocs > 0 ? 5 : 0));
+      }
+
+      const displayTitle = student.projectTitle &&
+        student.projectTitle !== 'Project Work' &&
+        student.projectTitle !== 'Seminar Project'
+          ? student.projectTitle
+          : (student.topic1 ? `Topic: ${student.topic1}` : (hasTopic ? 'Project Topic Submitted' : (student.type === 'seminar' ? 'Seminar Topic Not Set' : 'Project Topic Not Set')));
 
       return {
         id: student.id,
@@ -423,10 +825,10 @@ export default function App() {
         studentId: student.studentId,
         type: student.type,
         level: student.level,
-        projectTitle: student.type === 'seminar' ? 'Seminar Project' : 'Project Work',
+        projectTitle: displayTitle,
         progress,
         submissions: studentDocs,
-        lastActivity: studentDocs.length > 0 ? studentDocs[0].date : 'No submissions yet',
+        lastActivity: studentDocs.length > 0 ? studentDocs[0].date : (hasTopic ? 'Topic Submitted' : 'No submissions yet'),
         githubRepo: studentDocs.find(doc => doc.githubRepo)?.githubRepo,
       } satisfies StudentWork;
     }));
@@ -518,6 +920,7 @@ export default function App() {
           setSelectedChat={setSelectedChat}
           setCurrentPage={setCurrentPage}
           openChatForSupervisor={openChatForSupervisor}
+          onJoinMeeting={handleJoinVirtualMeeting}
         />
       );
     } else if (userRole === 'student') {
@@ -532,9 +935,27 @@ export default function App() {
           meetings={meetings}
           documents={documents}
           openChatForSupervisor={openChatForSupervisor}
+          onJoinMeeting={handleJoinVirtualMeeting}
         />
       );
     } else {
+      const supervisorAssignedStudents = activeStudents.filter(student =>
+        (student.supervisorId && student.supervisorId === pendingAuthUserId) ||
+        (student.supervisor && supervisorData.name && student.supervisor.toLowerCase() === supervisorData.name.toLowerCase()) ||
+        (student.supervisor && managedUsers.find(u => u.id === pendingAuthUserId)?.name && student.supervisor.toLowerCase() === (managedUsers.find(u => u.id === pendingAuthUserId)?.name || '').toLowerCase())
+      );
+
+      const supervisorAssignedStudentsWork = studentsWork.filter(student =>
+        (student.supervisorId && student.supervisorId === pendingAuthUserId) ||
+        (student.supervisor && supervisorData.name && student.supervisor.toLowerCase() === supervisorData.name.toLowerCase()) ||
+        (student.supervisor && managedUsers.find(u => u.id === pendingAuthUserId)?.name && student.supervisor.toLowerCase() === (managedUsers.find(u => u.id === pendingAuthUserId)?.name || '').toLowerCase()) ||
+        supervisorAssignedStudents.some(s => s.id === student.id || s.studentId === student.studentId)
+      );
+
+      const supervisorAssignedDocs = documents.filter(doc =>
+        supervisorAssignedStudents.some(s => s.id === doc.studentId || (s.name && doc.studentName && s.name.toLowerCase() === doc.studentName.toLowerCase()))
+      );
+
       return (
         <SupervisorDashboard
           supervisorData={supervisorData}
@@ -543,9 +964,12 @@ export default function App() {
           setShowStartMeetingModal={setShowStartMeetingModal}
           setShowBroadcast={setShowBroadcast}
           setCurrentPage={setCurrentPage}
-          students={activeStudents}
-          documents={documents}
+          students={supervisorAssignedStudents}
+          documents={supervisorAssignedDocs}
           meetings={meetings}
+          studentsWork={supervisorAssignedStudentsWork}
+          setSelectedStudentWork={setSelectedStudentWork}
+          onJoinMeeting={handleJoinVirtualMeeting}
         />
       );
     }
@@ -573,6 +997,7 @@ export default function App() {
           setNewDocGitRepo={setNewDocGitRepo}
           notifications={notifications}
           setShowNotifications={setShowNotifications}
+          onUploadDocument={handleUploadDocument}
         />
       );
     } else if (userRole === 'student') {
@@ -589,6 +1014,7 @@ export default function App() {
           setNewDocGitRepo={setNewDocGitRepo}
           notifications={notifications}
           setShowNotifications={setShowNotifications}
+          onUploadDocument={handleUploadDocument}
         />
       );
     } else {
@@ -760,70 +1186,103 @@ export default function App() {
     // Only use purple if user is a student with "others" type
     const isPurple = userRole === 'student' && studentType === 'others';
 
+    const filteredConversations = conversations.filter(conv => {
+      if (!conversationSearch.trim()) return true;
+      const q = conversationSearch.toLowerCase();
+      return (
+        conv.sender.toLowerCase().includes(q) ||
+        conv.text.toLowerCase().includes(q) ||
+        (conv.role && conv.role.toLowerCase().includes(q))
+      );
+    });
+
     return (
-      <div className="pb-20">
+      <div className="pb-20 min-h-screen flex flex-col items-center px-4">
         {/* Header */}
-        <div className={`bg-gradient-to-br ${isPurple ? 'from-purple-600 to-purple-500' : 'from-blue-600 to-blue-500'} text-white p-6 rounded-b-3xl`}>
+        <div className={`bg-gradient-to-br ${isPurple ? 'from-purple-600 to-purple-500' : 'from-blue-600 to-blue-500'} text-white p-6 rounded-b-3xl w-full max-w-4xl shadow-md`}>
           <div className="flex justify-between items-center mb-4">
-            <h1 className="text-xl">Messages</h1>
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight">Messages</h1>
             <button
-              onClick={openVideoCall}
-              className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors"
+              onClick={() => handleStartDirectCall()}
+              className="w-10 h-10 bg-white/20 hover:bg-white/30 rounded-full flex items-center justify-center transition-all active:scale-95"
               title="Start video call"
             >
               <Video className="w-5 h-5" />
             </button>
           </div>
           <div className="relative">
-            <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search className="w-5 h-5 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
+              value={conversationSearch}
+              onChange={(e) => setConversationSearch(e.target.value)}
               placeholder="Search conversations..."
-              className="w-full pl-10 pr-4 py-3 rounded-lg text-gray-900"
+              className="w-full pl-11 pr-4 py-3 rounded-xl bg-white text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400 placeholder:text-gray-400 text-sm"
             />
           </div>
         </div>
 
-        {/* Conversations */}
-        <div className="p-4 space-y-3">
-          {conversations.map((conv) => (
-            <div key={conv.id} className="bg-white rounded-2xl p-4 shadow-sm flex items-center gap-3">
-              <button
-                onClick={() => { setSelectedChat(conv.id); setCurrentPage('chat'); }}
-                className="flex items-center gap-3 flex-1 text-left"
-              >
-                <div className={`w-12 h-12 ${isPurple ? 'bg-purple-600' : 'bg-blue-600'} rounded-full flex items-center justify-center text-white flex-shrink-0`}>
-                  {conv.sender.split(' ').map(n => n[0]).join('')}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between items-start mb-1">
-                    <div className="font-medium text-sm">{conv.sender}</div>
-                    <div className="text-xs text-gray-500">{conv.time}</div>
-                  </div>
-                  <div className="text-xs text-gray-500 mb-1">{conv.role}</div>
-                  <div className="text-sm text-gray-600 truncate">{conv.text}</div>
-                </div>
-                {(conv.unread ?? 0) > 0 && (
-                  <div className="bg-red-500 text-white text-xs rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0">
-                    {conv.unread}
-                  </div>
-                )}
-              </button>
-              {/* Per-conversation video call button */}
-              <button
-                onClick={openVideoCall}
-                className={`w-9 h-9 ${isPurple ? 'bg-purple-50 text-purple-600 hover:bg-purple-100' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'} rounded-full flex items-center justify-center transition-colors flex-shrink-0`}
-                title="Start video call"
-              >
-                <Video className="w-4 h-4" />
-              </button>
+        {/* Conversations List */}
+        <div className="p-4 space-y-3 w-full max-w-4xl max-h-[70vh] overflow-y-auto">
+          {filteredConversations.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center shadow-sm border border-gray-100">
+              <div className={`w-16 h-16 ${isPurple ? 'bg-purple-100 text-purple-600' : 'bg-blue-100 text-blue-600'} rounded-full flex items-center justify-center mx-auto mb-4`}>
+                <MessageSquare className="w-8 h-8" />
+              </div>
+              <h3 className="text-lg font-semibold text-gray-900 mb-1">
+                {conversationSearch ? 'No matching conversations' : 'No messages yet'}
+              </h3>
+              <p className="text-sm text-gray-500 max-w-sm mx-auto mb-5">
+                {conversationSearch
+                  ? `No results found for "${conversationSearch}". Try searching with a different keyword.`
+                  : 'Start a conversation with your supervisor to ask questions and discuss project milestones.'}
+              </p>
+              {userRole === 'student' && studentData.supervisor?.name ? (
+                <button
+                  onClick={() => openChatForSupervisor(studentData.supervisor.name, studentType === 'others' ? 'Research Coordinator' : 'Project Supervisor', studentData.supervisor.id)}
+                  className={`px-5 py-2.5 ${isPurple ? 'bg-purple-600 hover:bg-purple-700' : 'bg-blue-600 hover:bg-blue-700'} text-white rounded-xl text-sm font-medium shadow-sm transition-all active:scale-[0.98] inline-flex items-center gap-2`}
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Message {studentData.supervisor.name}</span>
+                </button>
+              ) : null}
             </div>
-          ))}
+          ) : (
+            filteredConversations.map((conv) => (
+              <div key={conv.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100/80 hover:shadow-md transition-all flex items-center gap-3">
+                <button
+                  onClick={() => { setSelectedChat(conv.id); setCurrentPage('chat'); }}
+                  className="flex items-center gap-3.5 flex-1 text-left min-w-0"
+                >
+                  <div className={`w-12 h-12 ${isPurple ? 'bg-purple-600' : 'bg-blue-600'} rounded-full flex items-center justify-center text-white font-semibold flex-shrink-0 shadow-sm`}>
+                    {conv.sender.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex justify-between items-start mb-0.5">
+                      <div className="font-semibold text-sm text-gray-900 truncate">{conv.sender}</div>
+                      <div className="text-xs text-gray-400 font-medium ml-2 flex-shrink-0">{conv.time}</div>
+                    </div>
+                    <div className="text-xs text-gray-500 mb-1 font-medium">{conv.role}</div>
+                    <div className="text-sm text-gray-600 truncate">{conv.text || 'Click to start chatting...'}</div>
+                  </div>
+                  {(conv.unread ?? 0) > 0 && (
+                    <div className="bg-red-500 text-white text-xs font-semibold rounded-full w-5 h-5 flex items-center justify-center flex-shrink-0 animate-pulse">
+                      {conv.unread}
+                    </div>
+                  )}
+                </button>
+                {/* Per-conversation video call button */}
+                <button
+                  onClick={() => handleStartDirectCall(conv.sender, conv.partnerId)}
+                  className={`w-9 h-9 ${isPurple ? 'bg-purple-50 text-purple-600 hover:bg-purple-100' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'} rounded-full flex items-center justify-center transition-all active:scale-95 flex-shrink-0`}
+                  title={`Start video call with ${conv.sender}`}
+                >
+                  <Video className="w-4 h-4" />
+                </button>
+              </div>
+            ))
+          )}
         </div>
-
-        {showVideoCall && (
-          <VideoCallModal roomId={videoRoomId} onClose={() => setShowVideoCall(false)} />
-        )}
       </div>
     );
   };
@@ -868,6 +1327,11 @@ export default function App() {
       };
 
       setChatMessages(prev => [...prev, newMessage]);
+      setConversations(prev => prev.map(c => c.id === selectedChat ? {
+        ...c,
+        text: newMessage.text,
+        time: newMessage.time,
+      } : c));
       setMessageText('');
 
       try {
@@ -901,7 +1365,7 @@ export default function App() {
           </div>
           {/* Video call button in chat header */}
           <button
-            onClick={openVideoCall}
+            onClick={() => handleStartDirectCall(senderName, activeSender?.partnerId)}
             className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors"
             title="Start video call"
           >
@@ -946,10 +1410,6 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        {showVideoCall && (
-          <VideoCallModal roomId={videoRoomId} onClose={() => setShowVideoCall(false)} />
-        )}
       </div>
     );
   };
@@ -1157,7 +1617,7 @@ export default function App() {
       return;
     }
 
-    const role: UserRole = loginType === 'others' ? 'student' : loginType as UserRole;
+    const role: UserRole = loginType === 'others' ? 'other' : loginType as UserRole;
 
     try {
       const response = await loginUser({
@@ -1187,6 +1647,22 @@ export default function App() {
     } catch (error: any) {
       setLoginError(error?.message ?? 'Unable to log in. Please try again.');
     }
+  };
+
+  const handleForgotPassword = async (forgottenEmail: string) => {
+    if (!forgottenEmail || !/\S+@\S+\.\S+/.test(forgottenEmail)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    const response = await requestPasswordReset(forgottenEmail);
+    return response.message;
+  };
+
+  const handleResetPassword = async (newPassword: string) => {
+    const response = await resetPassword({ token: resetToken, password: newPassword });
+    setAuthScreen('login');
+    setResetToken('');
+    window.history.replaceState({}, document.title, window.location.pathname);
+    return response.message;
   };
 
   const handleAssignSupervisor = async (studentId: string, supervisorId: string) => {
@@ -1267,6 +1743,12 @@ export default function App() {
   }, []);
 
   const renderLogin = () => {
+    if (authScreen === 'forgot') {
+      return <ForgotPasswordPage onBack={() => setAuthScreen('login')} onSubmit={handleForgotPassword} />;
+    }
+    if (authScreen === 'reset') {
+      return <ResetPasswordPage token={resetToken} onBack={() => setAuthScreen('login')} onSubmit={handleResetPassword} />;
+    }
     return (
       <LoginPage
         loginType={loginType}
@@ -1281,6 +1763,7 @@ export default function App() {
         setStudentId={setStudentId}
         loginError={loginError}
         onLogin={handleLogin}
+        onForgotPassword={() => setAuthScreen('forgot')}
         onRegisterClick={() => { setCurrentPage('register'); setRegStep(1); }}
       />
     );
@@ -1955,7 +2438,7 @@ export default function App() {
                     <div className="flex gap-2">
                       {meeting.type === 'virtual' && (
                         <button
-                          onClick={openVideoCall}
+                          onClick={() => handleJoinVirtualMeeting(meeting)}
                           className={`flex-1 py-2 ${isPurple ? 'bg-purple-600' : 'bg-blue-600'} text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1`}
                         >
                           <Video className="w-4 h-4" />
@@ -3069,15 +3552,19 @@ export default function App() {
           <h3 className="font-semibold mb-3">Quick Actions</h3>
           <div className="grid grid-cols-2 gap-3">
             <button
-              onClick={() => openChatForSupervisor(studentData.supervisor.name, studentType === 'others' ? 'Research Coordinator' : 'Project Supervisor', studentData.supervisor.id)}
-              className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-blue-600"
+              onClick={() => openChatWithUser(
+                selectedStudentWork.name,
+                selectedStudentWork.type === 'seminar' ? 'Seminar Student' : selectedStudentWork.type === 'others' ? 'Research Student' : 'Project Student',
+                selectedStudentWork.id
+              )}
+              className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg text-blue-600 hover:bg-blue-100 transition-colors"
             >
               <MessageSquare className="w-5 h-5" />
               <span className="text-sm">Message</span>
             </button>
             <button
               onClick={() => setShowScheduleModal(true)}
-              className="flex items-center gap-2 p-3 bg-purple-50 rounded-lg text-purple-600"
+              className="flex items-center gap-2 p-3 bg-purple-50 rounded-lg text-purple-600 hover:bg-purple-100 transition-colors"
             >
               <Calendar className="w-5 h-5" />
               <span className="text-sm">Schedule Meet</span>
@@ -3936,162 +4423,191 @@ export default function App() {
             </div>
           </div>
 
-          {/* Logout Button */}
-          <button
-            onClick={() => {
-              handleLogout();
-            }}
-            className="w-full p-4 bg-red-50 text-red-600 rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
-          >
-            <LogOut className="w-5 h-5" />
-            Logout
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  const renderStartMeetingModal = () => {
-    if (!showStartMeetingModal) return null;
-
-    // Get all upcoming virtual meetings for the supervisor
-    const upcomingVirtualMeetings = meetings.filter(
-      meeting => meeting.type === 'virtual' && meeting.status === 'upcoming'
-    );
-
-    const toggleStudentSelection = (meetingId: string) => {
-      setSelectedStudentsForCall(prev => 
-        prev.includes(meetingId) 
-          ? prev.filter(id => id !== meetingId)
-          : [...prev, meetingId]
-      );
-    };
-
-    const selectAllStudents = () => {
-      setSelectedStudentsForCall(upcomingVirtualMeetings.map(m => m.id));
-    };
-
-    const startMeeting = () => {
-      setShowStartMeetingModal(false);
-      openVideoCall();
-      setSelectedStudentsForCall([]);
-    };
-
-    return (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-          <div className="p-4 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white">
-            <h2 className="font-semibold">Start Virtual Meeting</h2>
-            <button onClick={() => {
-              setShowStartMeetingModal(false);
-              setSelectedStudentsForCall([]);
-            }}>
-              <X className="w-5 h-5 text-gray-400" />
-            </button>
-          </div>
-
-          <div className="p-4">
-            {upcomingVirtualMeetings.length === 0 ? (
-              <div className="text-center py-8">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <Video className="w-8 h-8 text-gray-400" />
-                </div>
-                <p className="text-gray-500 text-sm">No upcoming virtual meetings scheduled</p>
                 <button
                   onClick={() => {
-                    setShowStartMeetingModal(false);
-                    setCurrentPage('schedule');
+                    handleLogout();
                   }}
-                  className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm"
+                  className="w-full p-4 bg-red-50 text-red-600 rounded-2xl font-medium flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
                 >
-                  Schedule a Meeting
+                  <LogOut className="w-5 h-5" />
+                  Logout
                 </button>
               </div>
-            ) : (
-              <>
-                <div className="mb-4">
-                  <p className="text-sm text-gray-600 mb-3">Select students to include in the meeting:</p>
-                  <div className="space-y-2">
-                    {upcomingVirtualMeetings.map(meeting => (
-                      <label
-                        key={meeting.id}
-                        className="flex items-start gap-3 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedStudentsForCall.includes(meeting.id)}
-                          onChange={() => toggleStudentSelection(meeting.id)}
-                          className="mt-0.5 w-4 h-4 text-blue-600 rounded border-gray-300"
-                        />
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="font-medium text-sm">{meeting.with}</div>
-                              <div className="text-xs text-gray-500">{meeting.studentId}</div>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              {meeting.level && (
-                                <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                                  meeting.level === 'phd' ? 'bg-purple-100 text-purple-700' :
-                                  meeting.level === 'masters' ? 'bg-blue-100 text-blue-700' :
-                                  meeting.level === 'postgraduate' ? 'bg-green-100 text-green-700' :
-                                  meeting.level === 'undergraduate-ft' ? 'bg-orange-100 text-orange-700' :
-                                  'bg-yellow-100 text-yellow-700'
-                                }`}>
-                                  {meeting.level === 'phd' ? 'PhD' :
-                                   meeting.level === 'masters' ? 'MSc' :
-                                   meeting.level === 'postgraduate' ? 'PG' :
-                                   meeting.level === 'undergraduate-ft' ? 'UG-FT' :
-                                   'UG-PT'}
-                                </span>
-                              )}
-                              <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                                meeting.studentType === 'project' ? 'bg-blue-100 text-blue-700' : meeting.studentType === 'others' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'
-                              }`}>
-                                {meeting.studentType === 'project' ? 'Project' : meeting.studentType === 'others' ? 'Others' : 'Seminar'}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="text-xs text-gray-600 mt-1">{meeting.title}</div>
-                          <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
-                            <span className="flex items-center gap-1">
-                              <Calendar className="w-3 h-3" />
-                              {new Date(meeting.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {meeting.time}
-                            </span>
-                          </div>
-                        </div>
-                      </label>
-                    ))}
+            </div>
+          );
+        };
+
+        const renderStartMeetingModal = () => {
+          if (!showStartMeetingModal) return null;
+
+          const supervisorAssignedStudents = activeStudents.filter(student =>
+            (student.supervisorId && student.supervisorId === pendingAuthUserId) ||
+            (student.supervisor && supervisorData.name && student.supervisor.toLowerCase() === supervisorData.name.toLowerCase()) ||
+            (student.supervisor && managedUsers.find(u => u.id === pendingAuthUserId)?.name && student.supervisor.toLowerCase() === (managedUsers.find(u => u.id === pendingAuthUserId)?.name || '').toLowerCase())
+          );
+
+          const toggleStudentSelection = (studentId: string) => {
+            setSelectedStudentsForCall(prev => 
+              prev.includes(studentId) 
+                ? prev.filter(id => id !== studentId)
+                : [...prev, studentId]
+            );
+          };
+
+          const selectAllStudents = () => {
+            const allIds = supervisorAssignedStudents.map(s => s.id || s.studentId).filter(Boolean);
+            setSelectedStudentsForCall(allIds);
+          };
+
+          const startMeeting = () => {
+            const newRoomId = generateRoomId();
+            const selectedStudents = supervisorAssignedStudents.filter(s => 
+              selectedStudentsForCall.includes(s.id) || selectedStudentsForCall.includes(s.studentId)
+            );
+            const studentIds = selectedStudents.map(s => s.id || s.studentId).filter(Boolean);
+            const supervisorName = supervisorData.name || managedUsers.find(u => u.id === pendingAuthUserId)?.name || 'Project Supervisor';
+            const participantNames = selectedStudents.length > 0 
+              ? selectedStudents.map(s => s.name).join(', ')
+              : 'Live Room';
+
+            // 1. Notify all selected students via socket
+            if (studentIds.length > 0) {
+              const socket = getSocket();
+              socket.emit('supervisor-start-meeting', {
+                roomId: newRoomId,
+                supervisorId: pendingAuthUserId,
+                supervisorName,
+                studentIds,
+              });
+
+              // 2. Add persistent database notifications
+              studentIds.forEach(stId => {
+                void addNotification({
+                  userId: stId,
+                  title: '📹 Live Video Call Started',
+                  body: `${supervisorName} started a live video session. Tap to join now!`,
+                  type: 'call',
+                });
+              });
+            }
+
+            setShowStartMeetingModal(false);
+            openVideoCall(newRoomId, participantNames);
+            setSelectedStudentsForCall([]);
+          };
+
+          return (
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fade-in">
+              <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100">
+                <div className="p-4 border-b border-gray-200 flex justify-between items-center sticky top-0 bg-white z-10">
+                  <div>
+                    <h2 className="font-semibold text-base text-gray-900">Start Live Video Call</h2>
+                    <p className="text-xs text-gray-500">Call assigned students or start an open session</p>
                   </div>
+                  <button
+                    onClick={() => {
+                      setShowStartMeetingModal(false);
+                      setSelectedStudentsForCall([]);
+                    }}
+                    className="p-1 hover:bg-gray-100 rounded-full transition-colors"
+                  >
+                    <X className="w-5 h-5 text-gray-400" />
+                  </button>
                 </div>
 
-                <div className="flex gap-2">
-                  <button
-                    onClick={selectAllStudents}
-                    className="flex-1 px-4 py-2 border border-blue-600 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-50"
-                  >
-                    Select All
-                  </button>
-                  <button
-                    onClick={startMeeting}
-                    disabled={selectedStudentsForCall.length === 0}
-                    className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                  >
-                    <Video className="w-4 h-4" />
-                    Start Meeting ({selectedStudentsForCall.length})
-                  </button>
+                <div className="p-4">
+                  {supervisorAssignedStudents.length === 0 ? (
+                    <div className="text-center py-6">
+                      <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
+                        <Video className="w-7 h-7" />
+                      </div>
+                      <h3 className="font-medium text-sm text-gray-900 mb-1">Start Instant Video Room</h3>
+                      <p className="text-xs text-gray-500 mb-4">No specific students are assigned yet. You can still launch an open video room.</p>
+                      <button
+                        onClick={startMeeting}
+                        className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
+                      >
+                        <Video className="w-4 h-4" />
+                        <span>Launch Instant Room</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mb-4">
+                        <div className="flex justify-between items-center mb-2">
+                          <p className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Select Students to Call</p>
+                          <button
+                            onClick={selectAllStudents}
+                            className="text-xs text-blue-600 font-medium hover:underline"
+                          >
+                            Select All ({supervisorAssignedStudents.length})
+                          </button>
+                        </div>
+                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                          {supervisorAssignedStudents.map(student => {
+                            const studentKey = student.id || student.studentId;
+                            const isSelected = selectedStudentsForCall.includes(studentKey);
+                            return (
+                              <label
+                                key={studentKey}
+                                className={`flex items-center gap-3 p-3 border rounded-xl cursor-pointer transition-all ${
+                                  isSelected
+                                    ? 'border-blue-500 bg-blue-50/50'
+                                    : 'border-gray-200 hover:bg-gray-50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleStudentSelection(studentKey)}
+                                  className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                                />
+                                <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                                  {student.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="font-medium text-sm text-gray-900 truncate">{student.name}</div>
+                                  <div className="text-xs text-gray-500 flex items-center gap-1.5">
+                                    <span>ID: {student.studentId}</span>
+                                    <span>&bull;</span>
+                                    <span className="capitalize">{student.type || 'project'}</span>
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => {
+                            setShowStartMeetingModal(false);
+                            setSelectedStudentsForCall([]);
+                          }}
+                          className="flex-1 py-2.5 px-3 border border-gray-200 text-gray-700 rounded-xl text-xs font-medium hover:bg-gray-50 transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={startMeeting}
+                          className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                        >
+                          <Video className="w-4 h-4" />
+                          <span>
+                            {selectedStudentsForCall.length > 0
+                              ? `Call Students (${selectedStudentsForCall.length})`
+                              : 'Start Open Room'}
+                          </span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
+              </div>
+            </div>
+          );
+        };
 
   const renderScheduleModal = () => {
     if (!showScheduleModal) return null;
@@ -4377,8 +4893,8 @@ export default function App() {
           }
         } catch (e) {}
       } else {
-        setUserRole(pendingLoginRole);
-        if (loginType === 'others') {
+        setUserRole(pendingLoginRole === 'other' ? 'student' : pendingLoginRole);
+        if (loginType === 'others' || pendingLoginRole === 'other') {
           setStudentType('others');
         }
         setIsLoggedIn(true);
@@ -4461,12 +4977,13 @@ export default function App() {
 
   // Show login/register pages if not logged in
   if (!isLoggedIn) {
-    if (currentPage === 'register') return renderRegister();
-    if (currentPage === 'verify') return renderVerify();
-    return renderLogin();
+    if (currentPage === 'register') return <>{renderRegister()}{isLoading && <Preloader />}</>;
+    if (currentPage === 'verify') return <>{renderVerify()}{isLoading && <Preloader />}</>;
+    return <>{renderLogin()}{isLoading && <Preloader />}</>;
   }
 
   return (
+    <>
     <div className="min-h-screen bg-gray-50">
       {/* Main Content */}
       {currentPage === 'dashboard' && renderDashboard()}
@@ -4579,6 +5096,66 @@ export default function App() {
 
       {/* Schedule Modal */}
       {renderScheduleModal()}
+
+      {/* Incoming Call Modal — shown to students/supervisors when the other party initiates a call */}
+      {incomingCall && !showVideoCall && (
+        <IncomingCallModal
+          callerName={incomingCall.callerName}
+          callerRole={incomingCall.callerRole}
+          roomId={incomingCall.roomId}
+          onAccept={() => {
+            const socket = getSocket();
+            if (incomingCall.type === 'supervisor-call') {
+              // Student accepts supervisor call
+              socket.emit('student-accept-call', {
+                roomId: incomingCall.roomId,
+                supervisorId: incomingCall.callerId,
+                studentId: pendingAuthUserId,
+              });
+            } else {
+              // Supervisor accepts student join request
+              socket.emit('join-accepted', {
+                roomId: incomingCall.roomId,
+                studentId: incomingCall.callerId,
+              });
+            }
+            setIncomingCall(null);
+            openVideoCall(incomingCall.roomId, incomingCall.callerName);
+          }}
+          onDecline={() => {
+            const socket = getSocket();
+            if (incomingCall.type === 'supervisor-call') {
+              socket.emit('student-reject-call', {
+                roomId: incomingCall.roomId,
+                supervisorId: incomingCall.callerId,
+                studentId: pendingAuthUserId,
+                studentName: studentData.name,
+              });
+            } else {
+              socket.emit('join-rejected', {
+                roomId: incomingCall.roomId,
+                studentId: incomingCall.callerId,
+              });
+            }
+            setIncomingCall(null);
+          }}
+        />
+      )}
+
+      {/* Live Video Call Modal */}
+      {showVideoCall && videoRoomId && (
+        <VideoCallModal
+          roomId={videoRoomId}
+          remoteUserName={videoCallParticipant || undefined}
+          onClose={() => {
+            setShowVideoCall(false);
+            setVideoRoomId('');
+            setVideoCallParticipant('');
+          }}
+        />
+      )}
     </div>
+    {isLoading && <Preloader />}
+    </>
   );
 }

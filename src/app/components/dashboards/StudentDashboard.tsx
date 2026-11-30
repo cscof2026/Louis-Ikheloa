@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Calendar, Check, FileText, Send } from 'lucide-react';
+import { Bell, Calendar, Check, FileText, Send, Video } from 'lucide-react';
 import type { Document, Meeting, Page, StudentType } from '../../types';
 import { getLevelBadge } from '../../utils';
 
@@ -13,6 +13,7 @@ interface StudentDashboardProps {
   meetings: Meeting[];
   documents: Document[];
   openChatForSupervisor: (supervisorName: string, role: string, supervisorId?: string) => void;
+  onJoinMeeting?: (meeting: Meeting) => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
@@ -25,6 +26,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   meetings,
   documents,
   openChatForSupervisor,
+  onJoinMeeting,
 }) => {
   const studentDocuments = documents.filter(document => document.studentId === studentData.studentId);
   const pendingDocuments = studentDocuments.filter(document => document.status === 'Pending');
@@ -58,31 +60,41 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         {/* Progress Card */}
         <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-4">
           <div className="flex justify-between items-center mb-2">
-            <span className="text-sm">Overall Progress</span>
-            <span className="text-2xl">{studentData.progress}%</span>
+            <span className="text-sm">Project Progress</span>
+            <span className="text-sm font-semibold">{studentData.progress || 0}%</span>
           </div>
           <div className="w-full bg-white/20 rounded-full h-2">
-            <div className="bg-white rounded-full h-2" style={{ width: `${studentData.progress}%` }}></div>
+            <div
+              className="bg-white rounded-full h-2 transition-all duration-300"
+              style={{ width: `${studentData.progress || 0}%` }}
+            />
           </div>
         </div>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 gap-4 p-4">
-        <div className="bg-white rounded-2xl p-4 shadow-sm">
-          <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center mb-2">
-            <Check className="w-5 h-5 text-green-600" />
-          </div>
-          <div className="text-3xl mb-1">{studentDocuments.length}</div>
+      <div className="grid grid-cols-3 gap-3 p-4">
+        <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
+          <div className="text-2xl mb-1">{studentData.progress || 0}%</div>
+          <div className="text-gray-600 text-sm">Completed</div>
+        </div>
+        <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
+          <div className="text-2xl mb-1">{studentDocuments.length}</div>
           <div className="text-gray-600 text-sm">Submissions</div>
         </div>
-        <div className="bg-white rounded-2xl p-4 shadow-sm">
-          <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center mb-2">
-            <FileText className="w-5 h-5 text-orange-600" />
-          </div>
-          <div className="text-3xl mb-1">{pendingDocuments.length}</div>
+        <div className="bg-white rounded-2xl p-4 shadow-sm text-center">
+          <div className="text-2xl mb-1">{pendingDocuments.length}</div>
           <div className="text-gray-600 text-sm">Pending Tasks</div>
         </div>
+      </div>
+
+      {/* Project Title */}
+      <div className="mx-4 mb-4 bg-white rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center gap-2 mb-2">
+          <FileText className="w-5 h-5 text-blue-600" />
+          <h2 className="font-semibold">Project Title</h2>
+        </div>
+        <p className="text-sm text-gray-600">{studentData.project?.title || 'Project Topic Not Set'}</p>
       </div>
 
       {/* Next Meeting */}
@@ -95,14 +107,27 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
               <Calendar className="w-4 h-4 text-gray-400" />
-              <span className="text-sm">{upcomingMeeting?.title || 'No meeting scheduled yet'}</span>
+              <span className="text-sm font-medium">{upcomingMeeting?.title || 'No meeting scheduled yet'}</span>
             </div>
             <div className="text-xs text-gray-500 mb-1">{upcomingMeeting ? `${upcomingMeeting.date} • ${upcomingMeeting.time}` : 'Your supervisor will add a meeting here'}</div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 mb-2">
               <div className="w-4 h-4 text-gray-400">📍</div>
               <span className="text-xs text-gray-500">{upcomingMeeting?.location || 'Location to be confirmed'}</span>
             </div>
-            <div className="mt-2 text-blue-600 text-sm">{upcomingMeeting ? (upcomingMeeting.type === 'virtual' ? 'Online meeting' : 'Physical meeting') : 'Awaiting schedule'}</div>
+            <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+              <span className="text-xs font-medium text-blue-600">
+                {upcomingMeeting ? (upcomingMeeting.type === 'virtual' ? '🌐 Online Video Meeting' : '📍 Physical Meeting') : 'Awaiting schedule'}
+              </span>
+              {upcomingMeeting && upcomingMeeting.type === 'virtual' && onJoinMeeting && (
+                <button
+                  onClick={() => onJoinMeeting(upcomingMeeting)}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Join Video Call</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

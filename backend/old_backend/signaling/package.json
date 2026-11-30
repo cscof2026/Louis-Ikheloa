@@ -1,0 +1,11 @@
+{
+  "name": "science-trivia-signaling",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.3"
+  }
+}

@@ -1,6 +1,6 @@
 // Shared type definitions for the application
 
-export type UserRole = 'student' | 'supervisor' | 'admin';
+export type UserRole = 'student' | 'other' | 'supervisor' | 'admin';
 export type StudentType = 'project' | 'seminar' | 'others';
 export type Page = 'dashboard' | 'project' | 'messages' | 'archive' | 'settings' | 'chat' | 'login' | 'register' | 'verify' | 'admin-students' | 'admin-supervisors' | 'admin-assign' | 'admin-users' | 'supervisor-students' | 'student-work' | 'schedule';
 
@@ -71,6 +71,11 @@ export interface ActiveStudent {
   supervisorId?: string;
   level: string;
   status: 'Active' | 'Inactive';
+  projectTitle?: string;
+  projectStatus?: string;
+  topic1?: string;
+  topic2?: string;
+  topic3?: string;
 }
 
 export interface SupervisorProfile {
@@ -107,7 +112,7 @@ export interface ManagedUser {
   name: string;
   email: string;
   phone: string;
-  role: 'student' | 'supervisor' | 'admin';
+  role: 'student' | 'other' | 'supervisor' | 'admin';
   status: 'active' | 'inactive';
   createdAt: string;
   department?: string;

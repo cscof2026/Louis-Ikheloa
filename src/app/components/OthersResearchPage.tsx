@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bell, Upload, Calendar, Check, X, FileText, Github, Link as LinkIcon, Send, ChevronRight } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Bell, Upload, Calendar, Check, X, FileText, Github, Link as LinkIcon, Send, ChevronRight, Trash2 } from 'lucide-react';
 import type { Document, Meeting } from '../types';
 
 interface OthersResearchPageProps {
@@ -20,6 +20,7 @@ interface OthersResearchPageProps {
   setNewDocGitRepo: (repo: string) => void;
   notifications: Array<{ id: string; read: boolean }>;
   setShowNotifications: (show: boolean) => void;
+  onUploadDocument?: (doc: { title: string; filename: string; googleDocLink?: string; githubRepo?: string }) => Promise<void> | void;
 }
 
 export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
@@ -34,9 +35,15 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
   setNewDocGitRepo,
   notifications,
   setShowNotifications,
+  onUploadDocument,
 }) => {
   const [uploadMethod, setUploadMethod] = useState<'file' | 'google' | 'github'>('file');
   const [showUploadForm, setShowUploadForm] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [docTitle, setDocTitle] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
 
   return (
@@ -264,6 +271,13 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
                 </button>
               </div>
 
+              {submitSuccess && (
+                <div className="mb-4 p-3 bg-green-50 border border-green-200 text-green-700 text-xs rounded-xl flex items-center gap-2">
+                  <Check className="w-4 h-4 flex-shrink-0" />
+                  <span>{submitSuccess}</span>
+                </div>
+              )}
+
               {/* File Upload */}
               {uploadMethod === 'file' && (
                 <div className="space-y-3">
@@ -271,27 +285,86 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
                     <label className="block text-sm font-medium text-gray-700 mb-1">Document Title</label>
                     <input
                       type="text"
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
                       placeholder="e.g., Research Methodology"
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Select File</label>
-                    <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-purple-500 transition-colors cursor-pointer">
-                      <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                      <p className="text-sm text-gray-600">Click to upload or drag and drop</p>
-                      <p className="text-xs text-gray-500 mt-1">PDF, DOC, DOCX (max 10MB)</p>
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-purple-500 transition-colors cursor-pointer bg-gray-50/50 hover:bg-purple-50/20"
+                    >
+                      <Upload className="w-8 h-8 text-purple-500 mx-auto mb-2" />
+                      <p className="text-sm font-medium text-gray-700">Click to browse file or drag and drop</p>
+                      <p className="text-xs text-gray-400 mt-1">PDF, DOC, DOCX (max 10MB)</p>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.doc,.docx"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files.length > 0) {
+                            setSelectedFile(e.target.files[0]);
+                            if (!docTitle) setDocTitle(e.target.files[0].name.replace(/\.[^/.]+$/, ''));
+                          }
+                        }}
+                      />
                     </div>
+                    {selectedFile && (
+                      <div className="mt-2 p-2.5 bg-purple-50 border border-purple-200 rounded-lg flex items-center justify-between">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-purple-600 flex-shrink-0" />
+                          <span className="text-xs font-medium text-purple-900 truncate">{selectedFile.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFile(null);
+                            if (fileInputRef.current) fileInputRef.current.value = '';
+                          }}
+                          className="p-1 hover:bg-purple-200/60 rounded text-purple-700"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={() => setShowUploadForm(false)}
                       className="flex-1 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
                     >
                       Cancel
                     </button>
-                    <button className="flex-1 py-2 bg-purple-600 text-white rounded-lg text-sm hover:bg-purple-700">
-                      Upload
+                    <button
+                      type="button"
+                      disabled={isSubmitting || (!selectedFile && !docTitle)}
+                      onClick={async () => {
+                        if (!docTitle && !selectedFile) return;
+                        setIsSubmitting(true);
+                        try {
+                          const title = docTitle || selectedFile?.name || 'Research Document';
+                          const filename = selectedFile ? selectedFile.name : `${title}.pdf`;
+                          if (onUploadDocument) {
+                            await onUploadDocument({ title, filename });
+                          }
+                          setSubmitSuccess(`"${title}" submitted successfully!`);
+                          setSelectedFile(null);
+                          setDocTitle('');
+                          setTimeout(() => setShowUploadForm(false), 1500);
+                        } catch (e) {
+                          console.error(e);
+                        } finally {
+                          setIsSubmitting(false);
+                        }
+                      }}
+                      className="flex-1 py-2 bg-purple-600 text-white rounded-lg text-sm hover:bg-purple-700 disabled:opacity-50 font-medium"
+                    >
+                      {isSubmitting ? 'Uploading...' : 'Upload'}
                     </button>
                   </div>
                 </div>
@@ -304,6 +377,8 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
                     <label className="block text-sm font-medium text-gray-700 mb-1">Document Title</label>
                     <input
                       type="text"
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
                       placeholder="e.g., Literature Review"
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
                     />
@@ -325,13 +400,37 @@ export const OthersResearchPage: React.FC<OthersResearchPageProps> = ({
                   </div>
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={() => setShowUploadForm(false)}
                       className="flex-1 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
                     >
                       Cancel
                     </button>
-                    <button className="flex-1 py-2 bg-purple-600 text-white rounded-lg text-sm hover:bg-purple-700">
-                      Add Link
+                    <button
+                      type="button"
+                      disabled={isSubmitting || (!newDocGoogleLink && !docTitle)}
+                      onClick={async () => {
+                        if (!newDocGoogleLink) return;
+                        setIsSubmitting(true);
+                        try {
+                          const title = docTitle || 'Research Google Doc';
+                          const filename = `${title.replace(/[: ]+/g, '_')}.gdoc`;
+                          if (onUploadDocument) {
+                            await onUploadDocument({ title, filename, googleDocLink: newDocGoogleLink });
+                          }
+                          setSubmitSuccess(`"${title}" submitted successfully!`);
+                          setNewDocGoogleLink('');
+                          setDocTitle('');
+                          setTimeout(() => setShowUploadForm(false), 1500);
+                        } catch (e) {
+                          console.error(e);
+                        } finally {
+                          setIsSubmitting(false);
+                        }
+                      }}
+                      className="flex-1 py-2 bg-purple-600 text-white rounded-lg text-sm hover:bg-purple-700 disabled:opacity-50 font-medium"
+                    >
+                      {isSubmitting ? 'Submitting...' : 'Add Link'}
                     </button>
                   </div>
                 </div>

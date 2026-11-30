@@ -1,5 +1,5 @@
-import React from 'react';
-import { Bell, Calendar, Check, Upload, Clock, Eye, X, FileText } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Bell, Calendar, Check, Upload, Clock, Eye, X, FileText, AlertCircle, Trash2 } from 'lucide-react';
 import type { Document, Meeting } from '../types';
 
 interface StudentProjectPageProps {
@@ -32,6 +32,12 @@ interface StudentProjectPageProps {
   setNewDocGitRepo: (value: string) => void;
   notifications: any[];
   setShowNotifications: (value: boolean) => void;
+  onUploadDocument?: (doc: { title: string; filename: string; googleDocLink?: string; githubRepo?: string }) => Promise<void> | void;
+  projectStatus?: string;
+  topic1?: string;
+  topic2?: string;
+  topic3?: string;
+  onSubmitTopics?: (topics: { topic1: string; topic2: string; topic3: string }) => Promise<void>;
 }
 
 export function StudentProjectPage({
@@ -46,8 +52,88 @@ export function StudentProjectPage({
   setNewDocGitRepo,
   notifications,
   setShowNotifications,
+  onUploadDocument,
+  projectStatus,
+  topic1,
+  topic2,
+  topic3,
+  onSubmitTopics,
 }: StudentProjectPageProps) {
   const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedChapter, setSelectedChapter] = useState('Chapter 1: Introduction');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const [topicForm, setTopicForm] = useState({ topic1: topic1 ?? '', topic2: topic2 ?? '', topic3: topic3 ?? '' });
+  const [topicsMessage, setTopicsMessage] = useState('');
+  const [topicsError, setTopicsError] = useState('');
+  const [isSubmittingTopics, setIsSubmittingTopics] = useState(false);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setSelectedFile(e.target.files[0]);
+      setSubmitError('');
+      setSubmitSuccess('');
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      const validExtensions = ['.pdf', '.doc', '.docx'];
+      const fileExt = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+      if (validExtensions.includes(fileExt)) {
+        setSelectedFile(file);
+        setSubmitError('');
+        setSubmitSuccess('');
+      } else {
+        setSubmitError('Please select a valid PDF, DOC, or DOCX file.');
+      }
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError('');
+    setSubmitSuccess('');
+
+    if (!selectedFile && !newDocGoogleLink.trim() && !newDocGitRepo.trim()) {
+      setSubmitError('Please select a file or provide a Google Doc link.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const filename = selectedFile ? selectedFile.name : (newDocGoogleLink ? `${selectedChapter.replace(/[: ]+/g, '_')}.gdoc` : 'project_repository.link');
+      const title = selectedChapter;
+
+      if (onUploadDocument) {
+        await onUploadDocument({
+          title,
+          filename,
+          googleDocLink: newDocGoogleLink.trim() || undefined,
+          githubRepo: newDocGitRepo.trim() || undefined,
+        });
+      }
+
+      setSubmitSuccess(`"${title}" submitted successfully for supervisor review!`);
+      setSelectedFile(null);
+      setNewDocGoogleLink('');
+      setNewDocGitRepo('');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    } catch (err: any) {
+      setSubmitError(err?.message ?? 'Failed to submit document. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="pb-20">
@@ -129,6 +215,61 @@ export function StudentProjectPage({
             </div>
           </div>
 
+          {!studentData.project?.title || studentData.project.title.includes('Topic Not Set') || projectStatus === 'topics_submitted' ? (
+            <div className="bg-white rounded-2xl p-4 shadow-sm">
+              <h2 className="font-semibold mb-2">Project Topic Approval</h2>
+              {projectStatus === 'approved' ? (
+                <p className="text-sm text-green-700">Your supervisor approved a project topic.</p>
+              ) : projectStatus === 'topics_submitted' ? (
+                <p className="text-sm text-orange-700">Your three topics are awaiting supervisor approval.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-600 mb-3">Send three topic ideas for your supervisor to approve one or request a new set.</p>
+                  <div className="space-y-2">
+                    {(['topic1', 'topic2', 'topic3'] as const).map((key, index) => (
+                      <input
+                        key={key}
+                        value={topicForm[key]}
+                        onChange={event => setTopicForm(prev => ({ ...prev, [key]: event.target.value }))}
+                        placeholder={`Topic ${index + 1}`}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      />
+                    ))}
+                  </div>
+                  {topicsMessage && <p className="text-sm text-green-600 mt-2">{topicsMessage}</p>}
+                  {topicsError && <p className="text-sm text-red-600 mt-2">{topicsError}</p>}
+                  <button
+                    type="button"
+                    disabled={isSubmittingTopics}
+                    onClick={async () => {
+                      if (Object.values(topicForm).some(value => !value.trim())) {
+                        setTopicsError('Enter all three topic ideas.');
+                        return;
+                      }
+                      if (!onSubmitTopics) {
+                        setTopicsError('Topic submission is unavailable. Please refresh the page and try again.');
+                        return;
+                      }
+                      setIsSubmittingTopics(true);
+                      setTopicsError('');
+                      try {
+                        await onSubmitTopics({ topic1: topicForm.topic1.trim(), topic2: topicForm.topic2.trim(), topic3: topicForm.topic3.trim() });
+                        setTopicsMessage('Topics sent for supervisor approval.');
+                      } catch (error: any) {
+                        setTopicsError(error?.message ?? 'Unable to submit topics.');
+                      } finally {
+                        setIsSubmittingTopics(false);
+                      }
+                    }}
+                    className="w-full mt-3 bg-blue-600 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-50"
+                  >
+                    {isSubmittingTopics ? 'Sending Topics...' : 'Send 3 Topics'}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
+
           {/* Progress Card */}
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <div className="flex justify-between items-center mb-3">
@@ -177,18 +318,73 @@ export function StudentProjectPage({
       {projectTab === 'documents' && (
         <div className="p-4 space-y-4">
           {/* Upload Section */}
-          <div className="bg-white rounded-2xl p-4 shadow-sm">
+          <form onSubmit={handleSubmit} className="bg-white rounded-2xl p-4 shadow-sm">
             <h2 className="font-semibold mb-3">Upload Document</h2>
+
+            {submitSuccess && (
+              <div className="mb-4 p-3 bg-green-50 border border-green-200 text-green-700 text-sm rounded-xl flex items-center gap-2">
+                <Check className="w-4 h-4 flex-shrink-0" />
+                <span>{submitSuccess}</span>
+              </div>
+            )}
+
+            {submitError && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
             
-            {/* File Upload */}
+            {/* File Upload Dropzone */}
             <div className="mb-4">
               <label className="block text-sm text-gray-600 mb-2">Upload File (PDF, DOCX)</label>
-              <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-blue-400 transition-colors cursor-pointer">
-                <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                <p className="text-sm text-gray-600 mb-1">Click to upload or drag and drop</p>
-                <p className="text-xs text-gray-400">PDF, DOCX up to 10MB</p>
-                <input type="file" className="hidden" accept=".pdf,.docx" />
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-xl p-6 text-center transition-all cursor-pointer ${
+                  isDragging ? 'border-blue-500 bg-blue-50/50' : 'border-gray-300 hover:border-blue-400 bg-gray-50/50 hover:bg-blue-50/20'
+                }`}
+              >
+                <Upload className="w-8 h-8 text-blue-500 mx-auto mb-2" />
+                <p className="text-sm font-medium text-gray-700 mb-1">Click to browse or drag and drop</p>
+                <p className="text-xs text-gray-400">PDF, DOC, DOCX up to 10MB</p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,.doc,.docx"
+                  onChange={handleFileChange}
+                />
               </div>
+
+              {/* Selected File Card */}
+              {selectedFile && (
+                <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white flex-shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-blue-900 truncate">{selectedFile.name}</p>
+                      <p className="text-xs text-blue-600">{(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                    className="p-1.5 hover:bg-blue-200/60 rounded-lg text-blue-700 transition-colors"
+                    title="Remove file"
+                  >
+                    <Trash2 className="w-4 h-4 text-red-500" />
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Google Doc Link */}
@@ -196,11 +392,11 @@ export function StudentProjectPage({
               <label className="block text-sm text-gray-600 mb-2">Google Doc Link</label>
               <div className="flex gap-2">
                 <input
-                  type="text"
+                  type="url"
                   value={newDocGoogleLink}
                   onChange={(e) => setNewDocGoogleLink(e.target.value)}
-                  placeholder="https://docs.google.com/..."
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+                  placeholder="https://docs.google.com/document/d/..."
+                  className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
@@ -210,34 +406,42 @@ export function StudentProjectPage({
               <label className="block text-sm text-gray-600 mb-2">GitHub Repository (Optional)</label>
               <div className="flex gap-2">
                 <input
-                  type="text"
+                  type="url"
                   value={newDocGitRepo}
                   onChange={(e) => setNewDocGitRepo(e.target.value)}
                   placeholder="https://github.com/username/repo"
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+                  className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
 
             {/* Chapter Selector */}
-            <div className="mb-4">
+            <div className="mb-5">
               <label className="block text-sm text-gray-600 mb-2">Chapter</label>
-              <select className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500">
+              <select
+                value={selectedChapter}
+                onChange={(e) => setSelectedChapter(e.target.value)}
+                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
                 <option>Chapter 1: Introduction</option>
                 <option>Chapter 2: Literature Review</option>
                 <option>Chapter 3: Methodology</option>
-                <option>Chapter 4: Implementation</option>
+                <option>Chapter 4: Implementation & Design</option>
                 <option>Chapter 5: Results & Discussion</option>
-                <option>Chapter 6: Conclusion</option>
+                <option>Chapter 6: Conclusion & Recommendations</option>
               </select>
             </div>
 
             {/* Submit Button */}
-            <button className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            >
               <Upload className="w-5 h-5" />
-              Submit Document
+              {isSubmitting ? 'Uploading Document...' : 'Submit Document'}
             </button>
-          </div>
+          </form>
 
           {/* Submitted Documents */}
           <div className="bg-white rounded-2xl p-4 shadow-sm">

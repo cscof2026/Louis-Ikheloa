@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+backend.zip
+package-lock.json
+!/old_backend/package-lock.json
+logs/*.log
+/old_backend/logs/

@@ -2,7 +2,7 @@ import React from 'react';
 import { Lock, Mail, Bell, Users, User, FileText, Settings, ChevronRight, LogOut, Upload, Video, MessageSquare, Calendar } from 'lucide-react';
 
 type SettingsSubPage = '' | 'change-password' | 'email-preferences' | 'notifications' | 'student-capacity' | 'privacy-policy' | 'terms-of-service' | 'edit-profile';
-type UserRole = 'student' | 'supervisor' | 'admin';
+type UserRole = 'student' | 'other' | 'supervisor' | 'admin';
 
 interface SettingsPageProps {
   settingsSubPage: SettingsSubPage; setSettingsSubPage: (p: SettingsSubPage) => void;

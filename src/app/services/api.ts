@@ -1,21 +1,26 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
 
 const request = async <T>(path: string, options: RequestInit = {}): Promise<T> => {
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers ?? {}),
-    },
-    ...options,
-  });
+  window.dispatchEvent(new CustomEvent('apiRequestStart'));
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers ?? {}),
+      },
+      ...options,
+    });
 
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message = body?.message ?? response.statusText;
-    throw new Error(message);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = body?.message ?? response.statusText;
+      throw new Error(message);
+    }
+
+    return body as T;
+  } finally {
+    window.dispatchEvent(new CustomEvent('apiRequestEnd'));
   }
-
-  return body as T;
 };
 
 export interface RegisterPayload {
@@ -23,7 +28,7 @@ export interface RegisterPayload {
   email: string;
   phone?: string;
   studentId?: string;
-  role: 'student' | 'supervisor' | 'admin';
+  role: 'student' | 'other' | 'supervisor' | 'admin';
   password: string;
   department?: string;
   studentType?: 'project' | 'seminar' | 'others';
@@ -33,7 +38,7 @@ export interface RegisterPayload {
 export interface LoginPayload {
   identifier: string;
   password: string;
-  role: 'student' | 'supervisor' | 'admin';
+  role: 'student' | 'other' | 'supervisor' | 'admin';
 }
 
 export interface LoginResponse {
@@ -72,6 +77,18 @@ export const verifyOtp = (payload: { userId: string; code: string }) =>
 
 export const resendOtp = (payload: { userId: string }) =>
   request<{ message: string }>('/api/auth/resend', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const requestPasswordReset = (email: string) =>
+  request<{ message: string }>('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+
+export const resetPassword = (payload: { token: string; password: string }) =>
+  request<{ message: string }>('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -161,4 +178,11 @@ export const getConversations = (userId: string) =>
 
 export const getMessagesByChat = (chatId: string) =>
   request<any[]>(`/api/messages/chat?chatId=${encodeURIComponent(chatId)}`);
+
+export const markMessagesReadApi = (chatId: string, userId: string) =>
+  request<any>('/api/messages/read', {
+    method: 'PUT',
+    body: JSON.stringify({ chatId, userId }),
+  });
+
 

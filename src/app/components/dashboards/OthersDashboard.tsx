@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, Calendar, Check, Send, Upload } from 'lucide-react';
+import { Bell, Calendar, Check, Send, Upload, Video } from 'lucide-react';
 import type { Document, Meeting } from '../../types';
 
 interface OthersDashboardProps {
@@ -29,6 +29,7 @@ interface OthersDashboardProps {
   setSelectedChat: (id: string | null) => void;
   setCurrentPage: (page: any) => void;
   openChatForSupervisor: (supervisorName: string, role: string, supervisorId?: string) => void;
+  onJoinMeeting?: (meeting: Meeting) => void;
 }
 
 export const OthersDashboard: React.FC<OthersDashboardProps> = ({
@@ -40,6 +41,7 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
   setSelectedChat,
   setCurrentPage,
   openChatForSupervisor,
+  onJoinMeeting,
 }) => {
   const nextMeeting = [...meetings].sort((a, b) => a.date.localeCompare(b.date))[0];
   const recentActivities = [
@@ -171,11 +173,20 @@ export const OthersDashboard: React.FC<OthersDashboardProps> = ({
               <span className="text-sm">{nextMeeting?.title || 'Research Progress Review'}</span>
             </div>
             <div className="text-xs text-gray-500 mb-1">{nextMeeting ? `${nextMeeting.date} • ${nextMeeting.time}` : 'No meeting scheduled yet'}</div>
-            <div className="flex items-center gap-2">
-              <div className="w-4 h-4 text-gray-400">📹</div>
-              <span className="text-xs text-gray-500">In-App Video Call</span>
+            <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100">
+              <span className="text-xs font-medium text-purple-600">
+                {nextMeeting ? (nextMeeting.type === 'virtual' ? '🌐 In-App Video Call' : '📍 Physical Meeting') : 'No meeting scheduled yet'}
+              </span>
+              {nextMeeting && onJoinMeeting && (
+                <button
+                  onClick={() => onJoinMeeting(nextMeeting)}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Join Video Call</span>
+                </button>
+              )}
             </div>
-            <div className="mt-2 text-purple-600 text-sm">In 7 days</div>
           </div>
         </div>
       </div>

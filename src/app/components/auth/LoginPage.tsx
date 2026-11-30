@@ -15,6 +15,7 @@ interface LoginPageProps {
   setStudentId: (id: string) => void;
   loginError: string;
   onLogin: (e: React.FormEvent) => void;
+  onForgotPassword: () => void;
   onRegisterClick: () => void;
 }
 
@@ -31,7 +32,8 @@ export function LoginPage({
   setStudentId,
   loginError,
   onLogin,
-  onRegisterClick
+  onRegisterClick,
+  onForgotPassword
 }: LoginPageProps) {
   const tabs: { value: 'student' | 'supervisor' | 'others' | 'admin'; label: string }[] = [
     { value: 'student', label: 'Student' },
@@ -258,7 +260,7 @@ export function LoginPage({
                 <input type="checkbox" className="rounded" />
                 Remember me
               </label>
-              <button type="button" className="text-sm text-blue-600 hover:underline">
+              <button type="button" onClick={onForgotPassword} className="text-sm text-blue-600 hover:underline">
                 Forgot password?
               </button>
             </div>

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS otp_codes (
+  user_id VARCHAR(36) PRIMARY KEY,
+  code_hash VARCHAR(255) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
